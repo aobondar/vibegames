@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Кот против мышей — Crimsonland Style</title>
+    <style>
+        body {
+            margin: 0;
+            background: #0a0a0a;
+            overflow: hidden;
+            cursor: none;
+            font-family: 'Arial', sans-serif;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <script>
+        (function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+
+            let W, H;
+            const WORLD_W = 3000;
+            const WORLD_H = 3000;
+
+            function resize() {
+                W = canvas.width = window.innerWidth;
+                H = canvas.height = window.innerHeight;
+            }
+            window.addEventListener('resize', resize);
+            resize();
+
+            // Ввод
+            const keys = {};
+            const mouse = { x: W/2, y: H/2, down: false };
+            window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; e.preventDefault(); });
+            window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; e.preventDefault(); });
+            window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+            window.addEventListener('mousedown', e => { if (e.button === 0) mouse.down = true; e.preventDefault(); });
+            window.addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; e.preventDefault(); });
+            window.addEventListener('contextmenu', e => e.preventDefault());
+
+            // Камера с плавностью
+            const camera = { x: 0, y: 0, tx: 0, ty: 0 };
+            function updateCamera(px, py) {
+                camera.tx = px - W/2;
+                camera.ty = py - H/2;
+                camera.tx = Math.max(0, Math.min(WORLD_W - W, camera.tx));
+                camera.ty = Math.max(0, Math.min(WORLD_H - H, camera.ty));
+                camera.x += (camera.tx - camera.x) * 0.12;
+                camera.y += (camera.ty - camera.y) * 0.12;
+            }
+            function worldToScreen(wx, wy) {
+                return { x: wx - camera.x, y: wy - camera.y };
+            }
+            function screenToWorld(sx, sy) {
+                return { x: sx + camera.x, y: sy + camera.y };
+            }
+
+            // Частицы (умеренное количество)
+            class Particle {
+                constructor(x, y, color, size, life, vx, vy) {
+                    this.x = x; this.y = y; this.color = color; this.size = size;
+                    this.life = life; this.maxLife = life;
+                    this.vx = vx || (Math.random()-0.5)*4;
+                    this.vy = vy || (Math.random()-0.5)*4;
+                    this.alive = true;
+                }
+                update(dt) {
+                    this.life -= dt;
+                    if (this.life <= 0) { this.alive = false; return; }
+                    this.x += this.vx * 60 * dt;
+                    this.y += this.vy * 60 * dt;
+                }
+                draw(ctx, cam) {
+                    const s = worldToScreen(this.x, this.y);
+                    if (s.x < -20 || s.x > W+20 || s.y < -20 || s.y > H+20) return;
+                    const alpha = Math.max(0, this.life / this.maxLife);
+                    ctx.globalAlpha = alpha;
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, this.size, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.globalAlpha = 1;
+                }
+            }
+            const particles = [];
+            function spawnParticles(x, y, count, color, size, life) {
+                for (let i=0; i<count; i++) {
+                    const ang = Math.random()*Math.PI*2;
+                    const spd = 1+Math.random()*4;
+                    particles.push(new Particle(x,y,color,size,life, Math.cos(ang)*spd, Math.sin(ang)*spd));
+                }
+                if (particles.length > 200) particles.splice(0, particles.length-200);
+            }
+
+            // Игрок — детализированный кот
+            class Player {
+                constructor() {
+                    this.x = WORLD_W/2; this.y = WORLD_H/2;
+                    this.radius = 22; this.speed = 260;
+                    this.hp = 100; this.maxHp = 100;
+                    this.fireCooldown = 0; this.fireRate = 0.22;
+                    this.damage = 25; this.bulletSpeed = 700;
+                    this.invincible = 0; this.angle = -Math.PI/2;
+                    this.tailWag = 0;
+                    this.speedBoost = 1; this.speedTimer = 0;
+                    this.dmgBoost = 1; this.dmgTimer = 0;
+                    this.rateBoost = 1; this.rateTimer = 0;
+                    this.shotgun = false; this.shotgunTimer = 0;
+                }
+                update(dt) {
+                    if (this.invincible > 0) this.invincible -= dt;
+                    if (this.speedTimer > 0) { this.speedTimer -= dt; if (this.speedTimer <= 0) this.speedBoost = 1; }
+                    if (this.dmgTimer > 0) { this.dmgTimer -= dt; if (this.dmgTimer <= 0) this.dmgBoost = 1; }
+                    if (this.rateTimer > 0) { this.rateTimer -= dt; if (this.rateTimer <= 0) this.rateBoost = 1; }
+                    if (this.shotgunTimer > 0) { this.shotgunTimer -= dt; if (this.shotgunTimer <= 0) this.shotgun = false; }
+
+                    let dx = 0, dy = 0;
+                    if (keys['w'] || keys['arrowup']) dy -= 1;
+                    if (keys['s'] || keys['arrowdown']) dy += 1;
+                    if (keys['a'] || keys['arrowleft']) dx -= 1;
+                    if (keys['d'] || keys['arrowright']) dx += 1;
+                    if (dx || dy) {
+                        const len = Math.sqrt(dx*dx+dy*dy);
+                        dx /= len; dy /= len;
+                        this.x += dx * this.speed * this.speedBoost * dt;
+                        this.y += dy * this.speed * this.speedBoost * dt;
+                        const targetAngle = Math.atan2(dy, dx);
+                        let diff = targetAngle - this.angle;
+                        while (diff > Math.PI) diff -= Math.PI*2;
+                        while (diff < -Math.PI) diff += Math.PI*2;
+                        this.angle += diff * Math.min(1, 10*dt);
+                    }
+                    this.x = Math.max(this.radius, Math.min(WORLD_W-this.radius, this.x));
+                    this.y = Math.max(this.radius, Math.min(WORLD_H-this.radius, this.y));
+
+                    if (this.fireCooldown > 0) this.fireCooldown -= dt;
+                    if (mouse.down && this.fireCooldown <= 0) {
+                        this.shoot();
+                        this.fireCooldown = this.fireRate / this.rateBoost;
+                    }
+                    this.tailWag += dt * 9;
+                }
+                shoot() {
+                    const wm = screenToWorld(mouse.x, mouse.y);
+                    const aim = Math.atan2(wm.y - this.y, wm.x - this.x);
+                    if (this.shotgun) {
+                        for (let i=0; i<5; i++) {
+                            const a = aim - 0.35 + (0.7/4)*i;
+                            bullets.push(new Bullet(this.x, this.y, a, this.bulletSpeed, this.damage * this.dmgBoost, 'shotgun'));
+                        }
+                    } else {
+                        bullets.push(new Bullet(this.x, this.y, aim, this.bulletSpeed, this.damage * this.dmgBoost, 'pistol'));
+                    }
+                }
+                takeDamage(dmg) {
+                    if (this.invincible > 0) return;
+                    this.hp -= dmg;
+                    this.invincible = 0.6;
+                    spawnParticles(this.x, this.y, 12, '#ff6666', 3, 0.4);
+                    if (this.hp <= 0) {
+                        this.hp = 0;
+                        spawnParticles(this.x, this.y, 30, '#ff0000', 5, 0.9);
+                        gameOver = true;
+                    }
+                }
+                draw(ctx, cam) {
+                    const s = worldToScreen(this.x, this.y);
+                    if (s.x < -60 || s.x > W+60 || s.y < -60 || s.y > H+60) return;
+                    if (this.invincible > 0 && Math.floor(this.invincible*20)%2===0) return;
+                    ctx.save();
+                    ctx.translate(s.x, s.y);
+                    ctx.rotate(this.angle + Math.PI/2);
+                    // Тело с градиентом
+                    const grad = ctx.createRadialGradient(0, -2, 2, 0, 0, this.radius);
+                    grad.addColorStop(0, '#ffaa55');
+                    grad.addColorStop(0.7, '#e06820');
+                    grad.addColorStop(1, '#a04010');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI*2); ctx.fill();
+                    // Полоски
+                    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+                    ctx.lineWidth = 2;
+                    for (let i=-2; i<=2; i++) {
+                        ctx.beginPath();
+                        ctx.moveTo(i*7, -this.radius+5);
+                        ctx.lineTo(i*7+3, -this.radius+18);
+                        ctx.stroke();
+                    }
+                    // Уши
+                    ctx.fillStyle = '#c05010';
+                    ctx.beginPath(); ctx.moveTo(-10,-this.radius+3); ctx.lineTo(-18,-this.radius-12); ctx.lineTo(-3,-this.radius+1); ctx.fill();
+                    ctx.beginPath(); ctx.moveTo(10,-this.radius+3); ctx.lineTo(18,-this.radius-12); ctx.lineTo(3,-this.radius+1); ctx.fill();
+                    ctx.fillStyle = '#ffccaa';
+                    ctx.beginPath(); ctx.moveTo(-9,-this.radius+4); ctx.lineTo(-15,-this.radius-7); ctx.lineTo(-4,-this.radius+2); ctx.fill();
+                    ctx.beginPath(); ctx.moveTo(9,-this.radius+4); ctx.lineTo(15,-this.radius-7); ctx.lineTo(4,-this.radius+2); ctx.fill();
+                    // Глаза
+                    ctx.fillStyle = '#ffffcc';
+                    ctx.beginPath(); ctx.arc(-7, -6, 6, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(7, -6, 6, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#111';
+                    ctx.beginPath(); ctx.arc(-5, -5, 3, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(9, -5, 3, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath(); ctx.arc(-3, -7, 1.5, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(11, -7, 1.5, 0, Math.PI*2); ctx.fill();
+                    // Нос
+                    ctx.fillStyle = '#ff7777';
+                    ctx.beginPath(); ctx.moveTo(0,2); ctx.lineTo(-4,7); ctx.lineTo(4,7); ctx.fill();
+                    // Рот
+                    ctx.strokeStyle = '#333'; ctx.lineWidth=1;
+                    ctx.beginPath(); ctx.moveTo(0,7); ctx.lineTo(-5,11); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0,7); ctx.lineTo(5,11); ctx.stroke();
+                    // Усы
+                    ctx.strokeStyle = '#ddd'; ctx.lineWidth=0.8;
+                    for (let side=-1; side<=1; side+=2) {
+                        for (let i=0;i<3;i++) {
+                            ctx.beginPath();
+                            ctx.moveTo(side*6, 5+i*2);
+                            ctx.lineTo(side*20, 1+i*4);
+                            ctx.stroke();
+                        }
+                    }
+                    ctx.restore();
+                    // Хвост
+                    const tailX = s.x - Math.cos(this.angle)*this.radius;
+                    const tailY = s.y - Math.sin(this.angle)*this.radius;
+                    ctx.save();
+                    ctx.strokeStyle = '#c05010';
+                    ctx.lineWidth = 5;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    const wag = Math.sin(this.tailWag)*0.7;
+                    const tAngle = this.angle + Math.PI + wag;
+                    const tLen = 26;
+                    const tipX = tailX + Math.cos(tAngle)*tLen;
+                    const tipY = tailY + Math.sin(tAngle)*tLen;
+                    const midX = tailX + Math.cos(tAngle-0.5)*tLen*0.6;
+                    const midY = tailY + Math.sin(tAngle-0.5)*tLen*0.6;
+                    ctx.moveTo(tailX, tailY);
+                    ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+                    ctx.stroke();
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath(); ctx.arc(tipX, tipY, 4, 0, Math.PI*2); ctx.fill();
+                    ctx.restore();
+                }
+            }
+
+            // Пуля с коротким трейлом
+            class Bullet {
+                constructor(x, y, angle, speed, dmg, type) {
+                    this.x = x; this.y = y;
+                    this.vx = Math.cos(angle)*speed; this.vy = Math.sin(angle)*speed;
+                    this.damage = dmg; this.alive = true;
+                    this.radius = type==='shotgun'? 3 : 4;
+                    this.color = type==='shotgun'? '#ffaa00' : '#ffff88';
+                    this.trail = [];
+                }
+                update(dt) {
+                    this.trail.push({x:this.x, y:this.y, life:0.07});
+                    if (this.trail.length > 4) this.trail.shift();
+                    for (let t of this.trail) t.life -= dt;
+                    this.x += this.vx * dt;
+                    this.y += this.vy * dt;
+                    if (this.x<0 || this.x>WORLD_W || this.y<0 || this.y>WORLD_H) this.alive=false;
+                }
+                draw(ctx, cam) {
+                    const s = worldToScreen(this.x, this.y);
+                    for (let i=0; i<this.trail.length; i++) {
+                        const t = this.trail[i];
+                        const ts = worldToScreen(t.x, t.y);
+                        const alpha = Math.max(0, t.life/0.07)*0.5;
+                        ctx.globalAlpha = alpha;
+                        ctx.fillStyle = this.color;
+                        ctx.beginPath(); ctx.arc(ts.x, ts.y, this.radius*0.7, 0, Math.PI*2); ctx.fill();
+                    }
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath(); ctx.arc(s.x, s.y, this.radius, 0, Math.PI*2); ctx.fill();
+                }
+            }
+            const bullets = [];
+
+            // Детализированная мышь
+            class Enemy {
+                constructor(x, y, type) {
+                    this.x = x; this.y = y; this.type = type; this.alive = true;
+                    switch(type) {
+                        case 'normal': this.radius=14; this.speed=120; this.hp=25; this.maxHp=25; this.score=100; this.bodyColor='#999'; this.earColor='#bbb'; break;
+                        case 'fast': this.radius=10; this.speed=210; this.hp=15; this.maxHp=15; this.score=150; this.bodyColor='#aab'; this.earColor='#ccd'; break;
+                        case 'fat': this.radius=20; this.speed=70; this.hp=70; this.maxHp=70; this.score=250; this.bodyColor='#775'; this.earColor='#997'; break;
+                        case 'boss': this.radius=33; this.speed=85; this.hp=300; this.maxHp=300; this.score=1000; this.bodyColor='#a22'; this.earColor='#c44'; break;
+                    }
+                }
+                update(dt, px, py) {
+                    const dx = px-this.x, dy = py-this.y, dist = Math.sqrt(dx*dx+dy*dy)||1;
+                    this.x += (dx/dist)*this.speed*dt;
+                    this.y += (dy/dist)*this.speed*dt;
+                    this.x = Math.max(this.radius, Math.min(WORLD_W-this.radius, this.x));
+                    this.y = Math.max(this.radius, Math.min(WORLD_H-this.radius, this.y));
+                }
+                takeDamage(dmg) {
+                    this.hp -= dmg;
+                    spawnParticles(this.x, this.y, 3, '#ff8888', 2, 0.2);
+                    if (this.hp <= 0) {
+                        this.alive = false;
+                        spawnParticles(this.x, this.y, 10, '#cc3333', 3, 0.5);
+                    }
+                }
+                draw(ctx, cam) {
+                    const s = worldToScreen(this.x, this.y);
+                    if (s.x<-50 || s.x>W+50 || s.y<-50 || s.y>H+50) return;
+                    ctx.save();
+                    ctx.translate(s.x, s.y);
+                    // Тело
+                    const grad = ctx.createRadialGradient(0,-2,2,0,0,this.radius);
+                    grad.addColorStop(0, this.earColor);
+                    grad.addColorStop(1, this.bodyColor);
+                    ctx.fillStyle = grad;
+                    ctx.beginPath(); ctx.arc(0,0,this.radius,0,Math.PI*2); ctx.fill();
+                    // Уши
+                    ctx.fillStyle = this.earColor;
+                    ctx.beginPath(); ctx.arc(-this.radius*0.5, -this.radius*0.7, this.radius*0.45, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(this.radius*0.5, -this.radius*0.7, this.radius*0.45, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#ffcccc';
+                    ctx.beginPath(); ctx.arc(-this.radius*0.5, -this.radius*0.7, this.radius*0.25, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(this.radius*0.5, -this.radius*0.7, this.radius*0.25, 0, Math.PI*2); ctx.fill();
+                    // Глаза
+                    ctx.fillStyle = '#111';
+                    ctx.beginPath(); ctx.arc(-this.radius*0.3, -this.radius*0.1, this.radius*0.2, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(this.radius*0.3, -this.radius*0.1, this.radius*0.2, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath(); ctx.arc(-this.radius*0.22, -this.radius*0.22, this.radius*0.08, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(this.radius*0.38, -this.radius*0.22, this.radius*0.08, 0, Math.PI*2); ctx.fill();
+                    // Нос
+                    ctx.fillStyle = '#ffaaaa';
+                    ctx.beginPath(); ctx.arc(0, this.radius*0.2, this.radius*0.15, 0, Math.PI*2); ctx.fill();
+                    // Усы
+                    ctx.strokeStyle = '#ddd'; ctx.lineWidth=0.6;
+                    for (let side=-1; side<=1; side+=2) {
+                        for (let i=0;i<2;i++) {
+                            ctx.beginPath();
+                            ctx.moveTo(side*this.radius*0.3, this.radius*0.1+i*3);
+                            ctx.lineTo(side*this.radius*1.1, -this.radius*0.2+i*4);
+                            ctx.stroke();
+                        }
+                    }
+                    // Хвост
+                    ctx.strokeStyle = this.bodyColor;
+                    ctx.lineWidth = 2;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    const curl = Date.now()/400 + this.x*0.02;
+                    const tx = Math.sin(curl)*this.radius*0.8;
+                    const ty = this.radius*0.9 + Math.cos(curl)*this.radius*0.4;
+                    ctx.moveTo(0, this.radius*0.6);
+                    ctx.quadraticCurveTo(tx*0.5, this.radius*0.8, tx, ty);
+                    ctx.stroke();
+                    // HP bar для толстых и боссов
+                    if ((this.type==='fat' || this.type==='boss') && this.hp>0) {
+                        const w = this.radius*1.8;
+                        const h = 4;
+                        const yOff = -this.radius-14;
+                        ctx.fillStyle = '#333';
+                        ctx.fillRect(-w/2, yOff, w, h);
+                        ctx.fillStyle = this.hp/this.maxHp>0.5 ? '#4f4' : '#ff0';
+                        ctx.fillRect(-w/2, yOff, w*(this.hp/this.maxHp), h);
+                    }
+                    ctx.restore();
+                }
+            }
+            const enemies = [];
+
+            // Бонусы
+            class PowerUp {
+                constructor(x,y) {
+                    this.x = x; this.y = y; this.alive = true; this.life = 18;
+                    const r = Math.random();
+                    if (r<0.3) this.type='heal';
+                    else if (r<0.5) this.type='speed';
+                    else if (r<0.7) this.type='damage';
+                    else if (r<0.85) this.type='firerate';
+                    else this.type='shotgun';
+                    this.color = {heal:'#4f4',speed:'#ff4',damage:'#f44',firerate:'#48f',shotgun:'#f4f'}[this.type];
+                    this.symbol = {heal:'+',speed:'⚡',damage:'💪',firerate:'🔥',shotgun:'💥'}[this.type];
+                }
+                update(dt) { this.life -= dt; if (this.life<=0) this.alive=false; }
+                draw(ctx, cam) {
+                    if (this.life<3 && Math.floor(this.life*8)%2===0) return;
+                    const s = worldToScreen(this.x, this.y);
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath(); ctx.arc(s.x, s.y, 12, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 18px Arial'; ctx.textAlign='center'; ctx.textBaseline='middle';
+                    ctx.fillText(this.symbol, s.x, s.y);
+                }
+            }
+            const powerUps = [];
+
+            let player, score, wave, enemiesLeft, waveTimer, gameOver;
+            function restart() {
+                player = new Player();
+                bullets.length = 0; enemies.length = 0; particles.length = 0; powerUps.length = 0;
+                score = 0; wave = 1; enemiesLeft = 0; waveTimer = 1.5; gameOver = false;
+                camera.x = player.x - W/2;
+                camera.y = player.y - H/2;
+                spawnWave();
+            }
+            function spawnWave() {
+                const count = 7 + wave * 5;
+                enemiesLeft = count;
+                for (let i=0; i<count; i++) {
+                    const a = Math.random()*Math.PI*2;
+                    const dist = 600 + Math.random()*350;
+                    const sx = player.x + Math.cos(a)*dist;
+                    const sy = player.y + Math.sin(a)*dist;
+                    let type = 'normal';
+                    const r = Math.random();
+                    if (wave>=8 && r<0.05) type='boss';
+                    else if (wave>=4 && r<0.2) type='fat';
+                    else if (r<0.3) type='fast';
+                    enemies.push(new Enemy(
+                        Math.max(30, Math.min(WORLD_W-30, sx)),
+                        Math.max(30, Math.min(WORLD_H-30, sy)),
+                        type
+                    ));
+                }
+                if (wave % 5 === 0 && wave>0) {
+                    const a = Math.random()*Math.PI*2;
+                    enemies.push(new Enemy(player.x+Math.cos(a)*700, player.y+Math.sin(a)*700, 'boss'));
+                    enemiesLeft++;
+                }
+            }
+
+            // Процедурный фон в стиле Crimsonland (тёмная трава)
+            const bgCanvas = document.createElement('canvas');
+            bgCanvas.width = 256; bgCanvas.height = 256;
+            const bctx = bgCanvas.getContext('2d');
+            bctx.fillStyle = '#2a3a14';
+            bctx.fillRect(0,0,256,256);
+            for (let i=0; i<400; i++) {
+                const gx = Math.random()*256, gy = Math.random()*256;
+                const shade = 50 + Math.random()*40;
+                bctx.fillStyle = `rgb(${shade-20},${shade+25},${Math.floor(shade/3)})`;
+                bctx.fillRect(gx, gy, 1+Math.random()*3, 2+Math.random()*8);
+            }
+            for (let i=0; i<30; i++) {
+                const sx = Math.random()*256, sy = Math.random()*256, sr = 8+Math.random()*20;
+                const grad = bctx.createRadialGradient(sx,sy,0,sx,sy,sr);
+                grad.addColorStop(0, 'rgba(80,120,40,0.3)');
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                bctx.fillStyle = grad;
+                bctx.beginPath(); bctx.arc(sx,sy,sr,0,Math.PI*2); bctx.fill();
+            }
+            const bgPattern = ctx.createPattern(bgCanvas, 'repeat');
+
+            function drawBackground() {
+                ctx.fillStyle = bgPattern;
+                ctx.save();
+                ctx.translate(-camera.x % 256, -camera.y % 256);
+                ctx.fillRect(-256, -256, W+512, H+512);
+                ctx.restore();
+                // Граница мира
+                const tl = worldToScreen(0,0);
+                const br = worldToScreen(WORLD_W, WORLD_H);
+                ctx.strokeStyle = '#ff0000';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(tl.x, tl.y, br.x-tl.x, br.y-tl.y);
+            }
+
+            function drawUI() {
+                ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                ctx.fillRect(0,0,W,42);
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 13px Arial';
+                ctx.fillText(`HP: ${Math.ceil(player.hp)}/${player.maxHp}`, 15, 28);
+                ctx.fillText(`Счёт: ${score}  Волна: ${wave}  Врагов: ${enemiesLeft}`, 190, 28);
+                let bx = W-40;
+                if (player.shotgunTimer>0) { ctx.fillText(`💥${player.shotgunTimer.toFixed(1)}`, bx, 26); bx-=60; }
+                if (player.rateTimer>0) { ctx.fillText(`🔥${player.rateTimer.toFixed(1)}`, bx, 26); bx-=60; }
+                if (player.dmgTimer>0) { ctx.fillText(`💪${player.dmgTimer.toFixed(1)}`, bx, 26); bx-=60; }
+                if (player.speedTimer>0) { ctx.fillText(`⚡${player.speedTimer.toFixed(1)}`, bx, 26); }
+            }
+
+            function gameLoop() {
+                const dt = Math.min(0.05, 1/60);
+                if (!gameOver) {
+                    player.update(dt);
+                    updateCamera(player.x, player.y);
+                    for (let b of bullets) b.update(dt);
+                    for (let i=bullets.length-1; i>=0; i--) if (!bullets[i].alive) bullets.splice(i,1);
+                    for (let e of enemies) e.update(dt, player.x, player.y);
+                    // Коллизии пули-враги
+                    for (let b of bullets) {
+                        if (!b.alive) continue;
+                        for (let e of enemies) {
+                            if (!e.alive) continue;
+                            const dx = b.x-e.x, dy = b.y-e.y;
+                            if (Math.sqrt(dx*dx+dy*dy) < b.radius+e.radius) {
+                                e.takeDamage(b.damage);
+                                b.alive = false;
+                                if (!e.alive) {
+                                    score += e.score;
+                                    enemiesLeft--;
+                                    if (Math.random() < (e.type==='boss'?1.0:e.type==='fat'?0.45:0.12)) {
+                                        powerUps.push(new PowerUp(e.x, e.y));
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    // Враги против игрока
+                    if (player.invincible<=0) {
+                        for (let e of enemies) {
+                            if (!e.alive) continue;
+                            if (Math.hypot(player.x-e.x, player.y-e.y) < player.radius+e.radius) {
+                                player.takeDamage(10);
+                                break;
+                            }
+                        }
+                    }
+                    for (let i=enemies.length-1; i>=0; i--) if (!enemies[i].alive) enemies.splice(i,1);
+                    for (let p of powerUps) p.update(dt);
+                    for (let p of powerUps) {
+                        if (!p.alive) continue;
+                        if (Math.hypot(player.x-p.x, player.y-p.y) < player.radius+12) {
+                            if (p.type==='heal') player.hp = Math.min(player.maxHp, player.hp+30);
+                            else if (p.type==='speed') { player.speedBoost=1.5; player.speedTimer=7; }
+                            else if (p.type==='damage') { player.dmgBoost=2; player.dmgTimer=10; }
+                            else if (p.type==='firerate') { player.rateBoost=2.5; player.rateTimer=8; }
+                            else if (p.type==='shotgun') { player.shotgun=true; player.shotgunTimer=9; }
+                            p.alive = false;
+                            spawnParticles(p.x, p.y, 6, p.color, 2, 0.3);
+                        }
+                    }
+                    for (let i=powerUps.length-1; i>=0; i--) if (!powerUps[i].alive) powerUps.splice(i,1);
+                    for (let p of particles) p.update(dt);
+                    for (let i=particles.length-1; i>=0; i--) if (!particles[i].alive) particles.splice(i,1);
+                    // Волны
+                    if (enemiesLeft<=0 && enemies.length===0) {
+                        waveTimer -= dt;
+                        if (waveTimer<=0) {
+                            wave++;
+                            waveTimer = 2.2;
+                            spawnWave();
+                            player.hp = Math.min(player.maxHp, player.hp+10);
+                        }
+                    }
+                } else {
+                    if (keys[' '] || mouse.down) restart();
+                }
+
+                // Отрисовка
+                ctx.clearRect(0,0,W,H);
+                drawBackground();
+                for (let p of powerUps) p.draw(ctx, camera);
+                for (let e of enemies) e.draw(ctx, camera);
+                player.draw(ctx, camera);
+                for (let b of bullets) b.draw(ctx, camera);
+                for (let p of particles) p.draw(ctx, camera);
+                // Прицел
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 14, 0, Math.PI*2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(mouse.x-20, mouse.y); ctx.lineTo(mouse.x-6, mouse.y); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(mouse.x+6, mouse.y); ctx.lineTo(mouse.x+20, mouse.y); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(mouse.x, mouse.y-20); ctx.lineTo(mouse.x, mouse.y-6); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(mouse.x, mouse.y+6); ctx.lineTo(mouse.x, mouse.y+20); ctx.stroke();
+                drawUI();
+                if (gameOver) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                    ctx.fillRect(0,0,W,H);
+                    ctx.fillStyle = '#f44';
+                    ctx.font = 'bold 44px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('ИГРА ОКОНЧЕНА', W/2, H/2-25);
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '20px Arial';
+                    ctx.fillText(`Счёт: ${score}`, W/2, H/2+25);
+                    ctx.fillText('Пробел или клик — заново', W/2, H/2+60);
+                } else if (enemiesLeft<=0 && enemies.length===0 && waveTimer>0) {
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 24px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`Волна ${wave} пройдена!`, W/2, H/2-20);
+                }
+                requestAnimationFrame(gameLoop);
+            }
+
+            player = new Player();
+            restart();
+            requestAnimationFrame(gameLoop);
+        })();
+    </script>
+</body>
+</html>

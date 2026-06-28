@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Покорми енота! 🦝</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .game-wrapper {
+            position: relative;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 0 60px rgba(255, 165, 0, 0.25), 0 0 120px rgba(255, 140, 0, 0.12);
+            border: 3px solid #3d2b1f;
+            transition: box-shadow 0.3s;
+        }
+
+        .game-wrapper.success-flash {
+            box-shadow: 0 0 80px rgba(255, 200, 50, 0.7), 0 0 160px rgba(255, 160, 20, 0.4);
+        }
+
+        canvas {
+            display: block;
+            border-radius: 13px;
+            cursor: default;
+        }
+
+        .instruction-overlay {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            color: #fff;
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-size: 14px;
+            pointer-events: none;
+            letter-spacing: 0.5px;
+            transition: opacity 0.5s;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper" id="wrapper">
+        <canvas id="game"></canvas>
+        <div class="instruction-overlay" id="instructions">
+            Нажимай ← ↑ ↓ → когда стрелки попадают в зону! Накорми енота!
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const canvas = document.getElementById('game');
+            const ctx = canvas.getContext('2d');
+            const wrapper = document.getElementById('wrapper');
+            const instructionOverlay = document.getElementById('instructions');
+
+            // Размеры канваса
+            const W = 920;
+            const H = 560;
+            canvas.width = W;
+            canvas.height = H;
+
+            // Константы игры
+            const PROGRESS_MAX = 7;
+            const RECEPTOR_Y = 405;
+            const HIT_WINDOW = 38;
+            const PLAYER_Y_GROUND = 445;
+            const PLAYER_IDLE_X = 445;
+            const PLAYER_FOOD_X = 720;
+            const PLAYER_CAGE_X = 155;
+
+            // Состояние игры
+            let score = 0;
+            let progress = 0;
+            let combo = 0;
+            let maxCombo = 0;
+            let difficulty = 1;
+            let arrows = [];
+            let particles = [];
+            let playerState = 'idle'; // idle | walking_to_food | at_food | walking_to_cage | at_cage | walking_back
+            let playerX = PLAYER_IDLE_X;
+            let playerTargetX = PLAYER_IDLE_X;
+            let playerWalkProgress = 0;
+            let playerWalkDuration = 0;
+            let playerWalkStartX = PLAYER_IDLE_X;
+            let stateTimer = 0;
+            let feedingInProgress = false;
+            let arrowSpawnTimer = 0;
+            let arrowSpawnInterval = 850;
+            let arrowSpeed = 190;
+            let raccoonHappyTimer = 0;
+            let raccoonAnimPhase = 0;
+            let gameTime = 0;
+            let showInstructions = true;
+            let instructionsFade = 0;
+            let successFlash = 0;
+            let pressedKeys = new Set();
+            let lastHitTime = 0;
+            let missFlashTimer = 0;
+
+            // Цвета для стрелок
+            const laneColors = ['#5ba4e6', '#e85d75', '#5cdb7c', '#f0a840'];
+            const laneColorsGlow = ['#8cc8ff', '#ff8c9e', '#80f0a0', '#ffc870'];
+            const laneKeys = ['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'];
+            const laneSymbols = ['←', '↑', '↓', '→'];
+            const laneX = [295, 385, 475, 565];
+
+            // Функция линейной интерполяции
+            function lerp(a, b, t) { return a + (b - a) * t; }
+
+            function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+            // Создание частиц
+            function spawnParticles(x, y, count, color, spread, life) {
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = spread * (0.4 + Math.random() * 0.6);
+                    particles.push({
+                        x: x,
+                        y: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed - Math.random() * 80,
+                        life: life * (0.6 + Math.random() * 0.4),
+                        maxLife: life,
+                        color: color,
+                        size: 2 + Math.random() * 4,
+                    });
+                }
+            }
+
+            function spawnHearts(x, y, count) {
+                for (let i = 0; i < count; i++) {
+                    const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.8;
+                    const speed = 60 + Math.random() * 140;
+                    particles.push({
+                        x: x,
+                        y: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed - 60,
+                        life: 1.2 + Math.random() * 0.8,
+                        maxLife: 2.0,
+                        color: '#ff5c8a',
+                        size: 8 + Math.random() * 10,
+                        isHeart: true,
+                    });
+                }
+            }
+
+            // Отрисовка фона
+            function drawBackground() {
+                // Небо
+                const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+                skyGrad.addColorStop(0, '#87ceeb');
+                skyGrad.addColorStop(0.55, '#b8e4f0');
+                skyGrad.addColorStop(0.85, '#c8e8c0');
+                skyGrad.addColorStop(1, '#7db868');
+                ctx.fillStyle = skyGrad;
+                ctx.fillRect(0, 0, W, H);
+
+                // Солнце
+                const sunX = 780;
+                const sunY = 65;
+                const sunGrad = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 90);
+                sunGrad.addColorStop(0, 'rgba(255,255,220,1)');
+                sunGrad.addColorStop(0.3, 'rgba(255,240,180,0.8)');
+                sunGrad.addColorStop(0.7, 'rgba(255,200,100,0.2)');
+                sunGrad.addColorStop(1, 'rgba(255,180,80,0)');
+                ctx.fillStyle = sunGrad;
+                ctx.beginPath();
+                ctx.arc(sunX, sunY, 90, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Облака
+                drawCloud(100, 55, 1);
+                drawCloud(350, 35, 0.7);
+                drawCloud(600, 70, 0.85);
+                drawCloud(820, 120, 0.5);
+
+                // Деревья на заднем плане
+                drawTree(30, 340, 0.55);
+                drawTree(75, 350, 0.45);
+                drawTree(850, 330, 0.6);
+                drawTree(890, 345, 0.5);
+
+                // Трава
+                const grassGrad = ctx.createLinearGradient(0, 455, 0, H);
+                grassGrad.addColorStop(0, '#6db856');
+                grassGrad.addColorStop(0.4, '#5a9e42');
+                grassGrad.addColorStop(1, '#4a8035');
+                ctx.fillStyle = grassGrad;
+                ctx.fillRect(0, 455, W, H - 455);
+
+                // Травинки
+                ctx.strokeStyle = '#7cc965';
+                ctx.lineWidth = 1.5;
+                for (let i = 0; i < W; i += 14) {
+                    const h = 6 + Math.sin(i * 0.3 + gameTime * 0.5) * 4;
+                    ctx.beginPath();
+                    ctx.moveTo(i, 456);
+                    ctx.lineTo(i + Math.sin(i * 0.7) * 4, 456 - h);
+                    ctx.stroke();
+                }
+
+                // Дорожка
+                const pathGrad = ctx.createLinearGradient(0, 465, 0, 510);
+                pathGrad.addColorStop(0, '#c4a882');
+                pathGrad.addColorStop(0.5, '#b8956e');
+                pathGrad.addColorStop(1, '#a08060');
+                ctx.fillStyle = pathGrad;
+                ctx.beginPath();
+                ctx.moveTo(80, 470);
+                ctx.lineTo(840, 470);
+                ctx.lineTo(850, 520);
+                ctx.lineTo(70, 520);
+                ctx.closePath();
+                ctx.fill();
+
+                // Края дорожки
+                ctx.strokeStyle = '#8b7355';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(80, 470);
+                ctx.lineTo(840, 470);
+                ctx.stroke();
+                ctx.strokeStyle = '#7a6348';
+                ctx.beginPath();
+                ctx.moveTo(70, 520);
+                ctx.lineTo(850, 520);
+                ctx.stroke();
+            }
+
+            function drawCloud(x, y, scale) {
+                ctx.fillStyle = 'rgba(255,255,255,0.85)';
+                ctx.beginPath();
+                ctx.arc(x, y, 25 * scale, 0, Math.PI * 2);
+                ctx.arc(x + 22 * scale, y - 10 * scale, 20 * scale, 0, Math.PI * 2);
+                ctx.arc(x + 44 * scale, y, 22 * scale, 0, Math.PI * 2);
+                ctx.arc(x + 20 * scale, y + 5 * scale, 18 * scale, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            function drawTree(x, y, scale) {
+                // Ствол
+                ctx.fillStyle = '#8B6914';
+                ctx.fillRect(x - 8 * scale, y, 16 * scale, 60 * scale);
+                // Крона
+                ctx.fillStyle = '#3d7a28';
+                ctx.beginPath();
+                ctx.arc(x, y - 10 * scale, 35 * scale, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#4a9432';
+                ctx.beginPath();
+                ctx.arc(x - 12 * scale, y - 5 * scale, 25 * scale, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(x + 14 * scale, y - 8 * scale, 27 * scale, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Отрисовка клетки
+            function drawCage() {
+                const cx = 115;
+                const cy = 340;
+                const cw = 150;
+                const ch = 180;
+
+                // Задняя стенка клетки
+                ctx.fillStyle = '#5c4a3a';
+                ctx.fillRect(cx - cw / 2, cy - ch / 2, cw, ch);
+                ctx.fillStyle = '#4a3a2c';
+                ctx.fillRect(cx - cw / 2 + 6, cy - ch / 2 + 6, cw - 12, ch - 12);
+
+                // Пол клетки
+                ctx.fillStyle = '#6b5b4a';
+                ctx.fillRect(cx - cw / 2 - 8, cy + ch / 2 - 18, cw + 16, 22);
+
+                // Прутья
+                const barCount = 9;
+                const barWidth = 6;
+                const barSpacing = cw / (barCount - 1);
+                ctx.fillStyle = '#7a7a7a';
+                for (let i = 0; i < barCount; i++) {
+                    const bx = cx - cw / 2 + i * barSpacing - barWidth / 2;
+                    // Градиент на пруте
+                    const barGrad = ctx.createLinearGradient(bx, 0, bx + barWidth, 0);
+                    barGrad.addColorStop(0, '#9a9a9a');
+                    barGrad.addColorStop(0.4, '#d0d0d0');
+                    barGrad.addColorStop(0.6, '#c8c8c8');
+                    barGrad.addColorStop(1, '#7a7a7a');
+                    ctx.fillStyle = barGrad;
+                    ctx.fillRect(bx, cy - ch / 2 - 4, barWidth, ch + 4);
+                }
+
+                // Горизонтальные перекладины
+                ctx.fillStyle = '#888';
+                ctx.fillRect(cx - cw / 2 - 4, cy - ch / 2 + 30, cw + 8, 8);
+                ctx.fillRect(cx - cw / 2 - 4, cy + ch / 2 - 38, cw + 8, 8);
+
+                // Рамка
+                ctx.strokeStyle = '#5a5040';
+                ctx.lineWidth = 5;
+                ctx.strokeRect(cx - cw / 2 - 3, cy - ch / 2 - 3, cw + 6, ch + 6);
+
+                // Замок
+                ctx.fillStyle = '#c9a030';
+                ctx.fillRect(cx + cw / 2 - 8, cy - 8, 20, 16);
+                ctx.fillStyle = '#3a3020';
+                ctx.beginPath();
+                ctx.arc(cx + cw / 2 + 2, cy + 2, 5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Табличка
+                ctx.fillStyle = '#e8d5b0';
+                ctx.fillRect(cx - 35, cy - ch / 2 - 20, 70, 22);
+                ctx.strokeStyle = '#5a4030';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(cx - 35, cy - ch / 2 - 20, 70, 22);
+                ctx.fillStyle = '#3a2010';
+                ctx.font = 'bold 11px "Segoe UI", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('ЕНОТ', cx, cy - ch / 2 - 4);
+                ctx.textAlign = 'start';
+            }
+
+            // Отрисовка енота
+            function drawRaccoon(cx, cy, happy) {
+                const shakeX = happy ? Math.sin(gameTime * 25) * 2 : 0;
+                const shakeY = happy ? Math.cos(gameTime * 20) * 1.5 : 0;
+                const rx = cx + shakeX;
+                const ry = cy + shakeY;
+
+                ctx.save();
+                ctx.translate(rx, ry);
+
+                // Хвост
+                const tailX = 30;
+                const tailY = 25;
+                ctx.fillStyle = '#7a7a7a';
+                ctx.beginPath();
+                ctx.ellipse(tailX, tailY, 38, 14, 0.35, 0, Math.PI * 2);
+                ctx.fill();
+                // Полоски на хвосте
+                ctx.fillStyle = '#3a3a3a';
+                for (let s = 0; s < 5; s++) {
+                    const sx = tailX - 12 + s * 12;
+                    ctx.beginPath();
+                    ctx.ellipse(sx, tailY, 7, 15, 0.35, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.fillStyle = '#7a7a7a';
+                ctx.beginPath();
+                ctx.ellipse(tailX + 22, tailY - 2, 12, 11, 0.35, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Тело
+                const bodyGrad = ctx.createLinearGradient(0, -30, 0, 45);
+                bodyGrad.addColorStop(0, '#9e9e9e');
+                bodyGrad.addColorStop(0.5, '#7a7a7a');
+                bodyGrad.addColorStop(1, '#5a5a5a');
+                ctx.fillStyle = bodyGrad;
+                ctx.beginPath();
+                ctx.ellipse(0, 18, 30, 36, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Животик
+                ctx.fillStyle = '#c8c8c8';
+                ctx.beginPath();
+                ctx.ellipse(0, 22, 18, 22, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Лапы задние
+                ctx.fillStyle = '#5a5a5a';
+                ctx.beginPath();
+                ctx.ellipse(-14, 48, 13, 8, -0.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(14, 48, 13, 8, 0.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Лапы передние
+                ctx.fillStyle = '#6a6a6a';
+                ctx.beginPath();
+                ctx.ellipse(-18, 28, 9, 14, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(18, 28, 9, 14, 0.3, 0, Math.PI * 2);
+                ctx.fill();
+                // Лапки (тёмные)
+                ctx.fillStyle = '#3a3a3a';
+                ctx.beginPath();
+                ctx.arc(-16, 40, 6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(16, 40, 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Голова
+                ctx.fillStyle = '#8a8a8a';
+                ctx.beginPath();
+                ctx.arc(0, -15, 22, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Белая мордочка
+                ctx.fillStyle = '#f0f0f0';
+                ctx.beginPath();
+                ctx.ellipse(0, -8, 16, 13, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Маска (чёрная полоса через глаза)
+                ctx.fillStyle = '#1a1a1a';
+                ctx.beginPath();
+                ctx.ellipse(0, -16, 20, 9, 0, 0, Math.PI * 2);
+                ctx.fill();
+                // Расширение маски
+                ctx.beginPath();
+                ctx.ellipse(-12, -17, 9, 8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(12, -17, 9, 8, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Белые брови
+                ctx.fillStyle = '#f8f8f8';
+                ctx.beginPath();
+                ctx.ellipse(-7, -28, 7, 4, -0.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(7, -28, 7, 4, 0.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Глаза
+                if (happy) {
+                    // Счастливые глаза (дуги)
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.arc(-8, -14, 6, Math.PI * 0.15, Math.PI * 0.85);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.arc(8, -14, 6, Math.PI * 0.15, Math.PI * 0.85);
+                    ctx.stroke();
+                    ctx.lineWidth = 1;
+                } else {
+                    // Обычные глаза
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath();
+                    ctx.arc(-8, -15, 7, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(8, -15, 7, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath();
+                    ctx.arc(-7, -14, 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(9, -14, 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    // Блики
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath();
+                    ctx.arc(-8, -16, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(8, -16, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Нос
+                ctx.fillStyle = '#1a1a1a';
+                ctx.beginPath();
+                ctx.ellipse(0, -5, 5, 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                // Блик на носу
+                ctx.fillStyle = '#555';
+                ctx.beginPath();
+                ctx.arc(-1, -6, 1.8, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Рот
+                if (happy) {
+                    ctx.strokeStyle = '#1a1a1a';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(0, -1, 8, 0, Math.PI);
+                    ctx.stroke();
+                    ctx.lineWidth = 1;
+                } else {
+                    ctx.strokeStyle = '#1a1a1a';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(-4, 0);
+                    ctx.lineTo(4, 0);
+                    ctx.stroke();
+                    ctx.lineWidth = 1;
+                }
+
+                // Уши
+                ctx.fillStyle = '#7a7a7a';
+                ctx.beginPath();
+                ctx.moveTo(-18, -32);
+                ctx.lineTo(-6, -22);
+                ctx.lineTo(-14, -48);
+                ctx.closePath();
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(18, -32);
+                ctx.lineTo(6, -22);
+                ctx.lineTo(14, -48);
+                ctx.closePath();
+                ctx.fill();
+                // Внутренняя часть ушей
+                ctx.fillStyle = '#d4a8a8';
+                ctx.beginPath();
+                ctx.moveTo(-15, -33);
+                ctx.lineTo(-7, -24);
+                ctx.lineTo(-12, -43);
+                ctx.closePath();
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(15, -33);
+                ctx.lineTo(7, -24);
+                ctx.lineTo(12, -43);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.restore();
+            }
+
+            // Отрисовка стола с едой
+            function drawFoodTable() {
+                const tx = 760;
+                const ty = 340;
+
+                // Ножки стола
+                ctx.fillStyle = '#8B6914';
+                ctx.fillRect(tx - 55, ty + 20, 12, 90);
+                ctx.fillRect(tx + 43, ty + 20, 12, 90);
+
+                // Столешница
+                const tableGrad = ctx.createLinearGradient(0, ty - 5, 0, ty + 20);
+                tableGrad.addColorStop(0, '#c4944a');
+                tableGrad.addColorStop(0.4, '#a87532');
+                tableGrad.addColorStop(1, '#7a5020');
+                ctx.fillStyle = tableGrad;
+                ctx.fillRect(tx - 65, ty - 8, 130, 30);
+                ctx.strokeStyle = '#5a3810';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(tx - 65, ty - 8, 130, 30);
+
+                // Миска
+                ctx.fillStyle = '#e8c870';
+                ctx.beginPath();
+                ctx.ellipse(tx, ty - 2, 35, 12, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#d4a840';
+                ctx.beginPath();
+                ctx.ellipse(tx, ty - 4, 30, 9, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#8a6820';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.ellipse(tx, ty - 2, 35, 12, 0, 0, Math.PI);
+                ctx.stroke();
+                ctx.lineWidth = 1;
+
+                // Еда в миске
+                // Яблоко
+                ctx.fillStyle = '#e84040';
+                ctx.beginPath();
+                ctx.arc(tx - 8, ty - 8, 9, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#6b2a10';
+                ctx.fillRect(tx - 9, ty - 17, 2, 6);
+                ctx.fillStyle = '#3d8a20';
+                ctx.beginPath();
+                ctx.ellipse(tx - 6, ty - 16, 4, 2.5, 0.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Рыбка
+                ctx.fillStyle = '#e8a860';
+                ctx.beginPath();
+                ctx.ellipse(tx + 10, ty - 6, 10, 4, 0.15, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#f0c880';
+                ctx.beginPath();
+                ctx.arc(tx + 18, ty - 7, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#1a1a1a';
+                ctx.beginPath();
+                ctx.arc(tx + 20, ty - 8, 1.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Ягоды
+                ctx.fillStyle = '#6b2080';
+                ctx.beginPath();
+                ctx.arc(tx - 15, ty - 5, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(tx - 20, ty - 3, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#802060';
+                ctx.beginPath();
+                ctx.arc(tx - 10, ty - 7, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Этикетка "КОРМ"
+                ctx.fillStyle = '#f8f0e0';
+                ctx.fillRect(tx - 22, ty + 35, 44, 18);
+                ctx.fillStyle = '#3a2010';
+                ctx.font = 'bold 10px "Segoe UI", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('КОРМ', tx, ty + 48);
+                ctx.textAlign = 'start';
+            }
+
+            // Отрисовка игрока
+            function drawPlayer(x, y, state) {
+                ctx.save();
+                ctx.translate(x, y);
+
+                // Тень
+                ctx.fillStyle = 'rgba(0,0,0,0.25)';
+                ctx.beginPath();
+                ctx.ellipse(0, 38, 16, 5, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Ноги
+                const legSwing = (state.includes('walking')) ? Math.sin(gameTime * 12) * 10 : 0;
+                ctx.fillStyle = '#3a5070';
+                ctx.fillRect(-8, 18, 10, 20);
+                ctx.fillRect(-1, 18, 10, 20);
+                // Ботинки
+                ctx.fillStyle = '#2a1a10';
+                ctx.fillRect(-10, 34, 14, 8);
+                ctx.fillRect(-3, 34, 14, 8);
+                // Анимация ходьбы
+                if (state.includes('walking')) {
+                    ctx.fillStyle = '#3a5070';
+                    const offset = legSwing;
+                    ctx.fillRect(-8 + offset * 0.3, 18, 10, 20);
+                    ctx.fillRect(-1 - offset * 0.3, 18, 10, 20);
+                    ctx.fillStyle = '#2a1a10';
+                    ctx.fillRect(-10 + offset * 0.3, 34, 14, 8);
+                    ctx.fillRect(-3 - offset * 0.3, 34, 14, 8);
+                }
+
+                // Тело
+                const bodyGrad = ctx.createLinearGradient(0, -10, 0, 20);
+                bodyGrad.addColorStop(0, '#5b8a5b');
+                bodyGrad.addColorStop(0.5, '#4a7a4a');
+                bodyGrad.addColorStop(1, '#3a5a3a');
+                ctx.fillStyle = bodyGrad;
+                ctx.beginPath();
+                ctx.roundRect(-11, -8, 22, 30, 6);
+                ctx.fill();
+
+                // Ремень
+                ctx.fillStyle = '#6b4a30';
+                ctx.fillRect(-12, 10, 24, 5);
+                ctx.fillStyle = '#c9a030';
+                ctx.fillRect(-3, 9, 8, 7);
+
+                // Руки
+                const armSwing = (state.includes('walking')) ? Math.cos(gameTime * 12) * 8 : 0;
+                ctx.fillStyle = '#d4b896';
+                ctx.beginPath();
+                ctx.roundRect(-18, -4 + armSwing * 0.5, 8, 20, 4);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.roundRect(10, -4 - armSwing * 0.5, 8, 20, 4);
+                ctx.fill();
+
+                // Если несёт еду
+                if (state === 'walking_to_cage' || state === 'at_cage') {
+                    ctx.fillStyle = '#e84040';
+                    ctx.beginPath();
+                    ctx.arc(16, -2 - armSwing * 0.5, 7, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#6b2a10';
+                    ctx.fillRect(15, -10 - armSwing * 0.5, 2, 5);
+                }
+
+                // Голова
+                ctx.fillStyle = '#e8c8a0';
+                ctx.beginPath();
+                ctx.arc(0, -16, 12, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Шапка
+                ctx.fillStyle = '#4a6a8a';
+                ctx.beginPath();
+                ctx.arc(0, -20, 13, Math.PI, Math.PI * 2);
+                ctx.fill();
+                ctx.fillRect(-13, -20, 26, 6);
+                ctx.fillStyle = '#3a5a7a';
+                ctx.fillRect(-3, -28, 6, 10);
+
+                // Глаза
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(-4, -17, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(4, -17, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#1a3020';
+                ctx.beginPath();
+                ctx.arc(-3, -16, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(5, -16, 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Улыбка
+                ctx.strokeStyle = '#5a3020';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.arc(0, -10, 5, 0.1, Math.PI - 0.1);
+                ctx.stroke();
+                ctx.lineWidth = 1;
+
+                ctx.restore();
+            }
+
+            // Отрисовка стрелки
+            function drawArrow(x, y, laneIndex, scale = 1, alpha = 1) {
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.translate(x, y);
+                ctx.scale(scale, scale);
+
+                const color = laneColors[laneIndex];
+                const glowColor = laneColorsGlow[laneIndex];
+
+                // Свечение
+                ctx.fillStyle = glowColor;
+                ctx.shadowColor = glowColor;
+                ctx.shadowBlur = 12;
+
+                // Основная форма стрелки
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                const s = 18;
+                switch (laneIndex) {
+                    case 0: // ←
+                        ctx.moveTo(s, -s);
+                        ctx.lineTo(-s, 0);
+                        ctx.lineTo(s, s);
+                        ctx.lineTo(s, s * 0.4);
+                        ctx.lineTo(-s * 0.2, 0);
+                        ctx.lineTo(s, -s * 0.4);
+                        ctx.closePath();
+                        break;
+                    case 1: // ↑
+                        ctx.moveTo(0, -s);
+                        ctx.lineTo(-s, s);
+                        ctx.lineTo(-s * 0.35, s);
+                        ctx.lineTo(-s * 0.35, s * 0.2);
+                        ctx.lineTo(s * 0.35, s * 0.2);
+                        ctx.lineTo(s * 0.35, s);
+                        ctx.lineTo(s, s);
+                        ctx.closePath();
+                        break;
+                    case 2: // ↓
+                        ctx.moveTo(0, s);
+                        ctx.lineTo(-s, -s);
+                        ctx.lineTo(-s * 0.35, -s);
+                        ctx.lineTo(-s * 0.35, -s * 0.2);
+                        ctx.lineTo(s * 0.35, -s * 0.2);
+                        ctx.lineTo(s * 0.35, -s);
+                        ctx.lineTo(s, -s);
+                        ctx.closePath();
+                        break;
+                    case 3: // →
+                        ctx.moveTo(-s, -s);
+                        ctx.lineTo(s, 0);
+                        ctx.lineTo(-s, s);
+                        ctx.lineTo(-s, s * 0.4);
+                        ctx.lineTo(s * 0.2, 0);
+                        ctx.lineTo(-s, -s * 0.4);
+                        ctx.closePath();
+                        break;
+                }
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // Обводка
+                ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            // Отрисовка рецепторов
+            function drawReceptors() {
+                for (let i = 0; i < 4; i++) {
+                    const x = laneX[i];
+                    const y = RECEPTOR_Y;
+                    // Подсветка рецептора
+                    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+                    ctx.beginPath();
+                    ctx.roundRect(x - 24, y - 30, 48, 60, 8);
+                    ctx.fill();
+
+                    // Ободок рецептора
+                    ctx.strokeStyle = laneColors[i];
+                    ctx.globalAlpha = 0.6;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.roundRect(x - 22, y - 28, 44, 56, 7);
+                    ctx.stroke();
+                    ctx.globalAlpha = 1;
+                    ctx.lineWidth = 1;
+
+                    // Стрелка-подсказка в рецепторе
+                    drawArrow(x, y, i, 0.75, 0.7);
+
+                    // Подпись клавиши
+                    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                    ctx.font = '10px "Segoe UI", sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(laneSymbols[i], x, y + 35);
+                    ctx.textAlign = 'start';
+                }
+            }
+
+            // Отрисовка зоны для стрелок (колонки)
+            function drawLaneBackgrounds() {
+                for (let i = 0; i < 4; i++) {
+                    const x = laneX[i];
+                    // Колонка
+                    const laneGrad = ctx.createLinearGradient(0, 0, 0, RECEPTOR_Y);
+                    laneGrad.addColorStop(0, 'rgba(255,255,255,0.01)');
+                    laneGrad.addColorStop(0.85, 'rgba(255,255,255,0.04)');
+                    laneGrad.addColorStop(1, 'rgba(255,255,255,0.1)');
+                    ctx.fillStyle = laneGrad;
+                    ctx.fillRect(x - 22, 30, 44, RECEPTOR_Y - 30);
+                    // Границы колонки
+                    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(x - 23, 30);
+                    ctx.lineTo(x - 23, RECEPTOR_Y + 28);
+                    ctx.moveTo(x + 23, 30);
+                    ctx.lineTo(x + 23, RECEPTOR_Y + 28);
+                    ctx.stroke();
+                }
+            }
+
+            // Отрисовка прогресс-бара
+            function drawProgressBar() {
+                const bx = 250;
+                const by = RECEPTOR_Y + 50;
+                const bw = 380;
+                const bh = 14;
+
+                // Фон
+                ctx.fillStyle = 'rgba(0,0,0,0.4)';
+                ctx.beginPath();
+                ctx.roundRect(bx, by, bw, bh, 7);
+                ctx.fill();
+
+                // Прогресс
+                const fillWidth = (progress / PROGRESS_MAX) * bw;
+                if (fillWidth > 0) {
+                    const progGrad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+                    progGrad.addColorStop(0, '#ff8c42');
+                    progGrad.addColorStop(0.5, '#ffb347');
+                    progGrad.addColorStop(1, '#ff6b2b');
+                    ctx.fillStyle = progGrad;
+                    ctx.beginPath();
+                    ctx.roundRect(bx, by, fillWidth, bh, 7);
+                    ctx.fill();
+
+                    // Блик
+                    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+                    ctx.beginPath();
+                    ctx.roundRect(bx, by, fillWidth, bh / 2, [7, 7, 0, 0]);
+                    ctx.fill();
+                }
+
+                // Рамка
+                ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.roundRect(bx, by, bw, bh, 7);
+                ctx.stroke();
+                ctx.lineWidth = 1;
+
+                // Текст
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 11px "Segoe UI", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(`Кормление: ${progress}/${PROGRESS_MAX}`, bx + bw / 2, by + bh / 2 + 4);
+                ctx.textAlign = 'start';
+            }
+
+            // Отрисовка UI
+            function drawUI() {
+                // Счёт
+                ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                ctx.beginPath();
+                ctx.roundRect(W - 170, 10, 155, 55, 12);
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 22px "Segoe UI", sans-serif';
+                ctx.textAlign = 'right';
+                ctx.fillText(`🍎 ${score}`, W - 25, 48);
+                ctx.textAlign = 'start';
+
+                // Комбо
+                if (combo > 1) {
+                    const comboAlpha = Math.min(1, (gameTime - lastHitTime) < 1.5 ? 1 : 1 - (gameTime -
+                        lastHitTime - 1.5) / 0.5);
+                    if (comboAlpha > 0) {
+                        ctx.fillStyle = `rgba(255,200,50,${comboAlpha})`;
+                        ctx.font = 'bold 26px "Segoe UI", sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.fillText(`🔥 x${combo}`, W / 2, 45);
+                        ctx.textAlign = 'start';
+                    }
+                }
+
+                // Сложность
+                ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                ctx.font = '12px "Segoe UI", sans-serif';
+                ctx.fillText(`Уровень: ${difficulty}`, 15, 25);
+
+                // Макс. комбо
+                ctx.fillText(`Макс. комбо: ${maxCombo}`, 15, 42);
+            }
+
+            // Сброс игры (для нового цикла кормления)
+            function startFeedingCycle() {
+                if (feedingInProgress) return;
+                feedingInProgress = true;
+                progress = 0;
+                playerState = 'walking_to_food';
+                playerWalkStartX = playerX;
+                playerTargetX = PLAYER_FOOD_X;
+                playerWalkProgress = 0;
+                playerWalkDuration = 0.7;
+                stateTimer = 0;
+            }
+
+            // Обновление игрока
+            function updatePlayer(dt) {
+                stateTimer += dt;
+
+                switch (playerState) {
+                    case 'walking_to_food':
+                        playerWalkProgress += dt / playerWalkDuration;
+                        if (playerWalkProgress >= 1) {
+                            playerWalkProgress = 1;
+                            playerX = playerTargetX;
+                            playerState = 'at_food';
+                            stateTimer = 0;
+                            spawnParticles(playerX, PLAYER_Y_GROUND - 20, 8, '#ffb347', 40, 0.5);
+                        } else {
+                            const t = easeInOutCubic(playerWalkProgress);
+                            playerX = lerp(playerWalkStartX, playerTargetX, t);
+                        }
+                        break;
+
+                    case 'at_food':
+                        if (stateTimer >= 0.45) {
+                            playerState = 'walking_to_cage';
+                            playerWalkStartX = playerX;
+                            playerTargetX = PLAYER_CAGE_X;
+                            playerWalkProgress = 0;
+                            playerWalkDuration = 1.1;
+                            stateTimer = 0;
+                            spawnParticles(playerX, PLAYER_Y_GROUND - 25, 5, '#ff8c42', 30, 0.4);
+                        }
+                        break;
+
+                    case 'walking_to_cage':
+                        playerWalkProgress += dt / playerWalkDuration;
+                        if (playerWalkProgress >= 1) {
+                            playerWalkProgress = 1;
+                            playerX = playerTargetX;
+                            playerState = 'at_cage';
+                            stateTimer = 0;
+                            // Кормление!
+                            spawnHearts(playerX - 10, PLAYER_Y_GROUND - 40, 18);
+                            spawnParticles(playerX, PLAYER_Y_GROUND - 30, 12, '#ffd700', 70, 0.9);
+                            raccoonHappyTimer = 1.8;
+                            successFlash = 0.5;
+                            score += 100 * difficulty + combo * 10;
+                            if (combo > maxCombo) maxCombo = combo;
+                            combo = Math.max(0, combo);
+                            // Увеличение сложности
+                            if (score > difficulty * 500) {
+                                difficulty++;
+                                arrowSpeed = 190 + (difficulty - 1) * 25;
+                                arrowSpawnInterval = Math.max(400, 850 - (difficulty - 1) * 60);
+                            }
+                        } else {
+                            const t = easeInOutCubic(playerWalkProgress);
+                            playerX = lerp(playerWalkStartX, playerTargetX, t);
+                        }
+                        break;
+
+                    case 'at_cage':
+                        if (stateTimer >= 0.7) {
+                            playerState = 'walking_back';
+                            playerWalkStartX = playerX;
+                            playerTargetX = PLAYER_IDLE_X;
+                            playerWalkProgress = 0;
+                            playerWalkDuration = 1.0;
+                            stateTimer = 0;
+                        }
+                        break;
+
+                    case 'walking_back':
+                        playerWalkProgress += dt / playerWalkDuration;
+                        if (playerWalkProgress >= 1) {
+                            playerWalkProgress = 1;
+                            playerX = playerTargetX;
+                            playerState = 'idle';
+                            feedingInProgress = false;
+                            stateTimer = 0;
+                        } else {
+                            const t = easeInOutCubic(playerWalkProgress);
+                            playerX = lerp(playerWalkStartX, playerTargetX, t);
+                        }
+                        break;
+
+                    case 'idle':
+                    default:
+                        if (progress >= PROGRESS_MAX && !feedingInProgress) {
+                            startFeedingCycle();
+                        }
+                        break;
+                }
+            }
+
+            // Обновление стрелок
+            function updateArrows(dt) {
+                // Спавн новых стрелок
+                arrowSpawnTimer += dt * 1000;
+                const currentInterval = arrowSpawnInterval * (0.8 + Math.random() * 0.4);
+                if (arrowSpawnTimer >= currentInterval) {
+                    arrowSpawnTimer = 0;
+                    const lane = Math.floor(Math.random() * 4);
+                    arrows.push({
+                        lane: lane,
+                        y: -40,
+                        speed: arrowSpeed * (0.85 + Math.random() * 0.3),
+                        active: true,
+                    });
+                }
+
+                // Движение стрелок
+                for (let i = arrows.length - 1; i >= 0; i--) {
+                    const arrow = arrows[i];
+                    arrow.y += arrow.speed * dt;
+
+                    // Проверка на промах
+                    if (arrow.y > RECEPTOR_Y + HIT_WINDOW + 15 && arrow.active) {
+                        arrow.active = false;
+                        combo = 0;
+                        missFlashTimer = 0.2;
+                        spawnParticles(laneX[arrow.lane], RECEPTOR_Y + HIT_WINDOW + 10, 6, '#ff4444', 30,
+                            0.5);
+                    }
+
+                    // Удаление ушедших стрелок
+                    if (arrow.y > H + 50 || (!arrow.active && arrow.y > RECEPTOR_Y + 60)) {
+                        arrows.splice(i, 1);
+                    }
+                }
+            }
+
+            // Обновление частиц
+            function updateParticles(dt) {
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx * dt;
+                    p.y += p.vy * dt;
+                    p.vy += 80 * dt; // Гравитация
+                    p.life -= dt;
+                    if (p.life <= 0) {
+                        particles.splice(i, 1);
+                    }
+                }
+            }
+
+            // Отрисовка частиц
+            function drawParticles() {
+                for (const p of particles) {
+                    const alpha = Math.max(0, p.life / p.maxLife);
+                    if (p.isHeart) {
+                        // Сердечко
+                        ctx.fillStyle = `rgba(255,100,140,${alpha})`;
+                        ctx.save();
+                        ctx.translate(p.x, p.y);
+                        ctx.scale(p.size / 20, p.size / 20);
+                        ctx.beginPath();
+                        ctx.moveTo(0, 5);
+                        ctx.bezierCurveTo(-10, -5, -20, 5, 0, 18);
+                        ctx.bezierCurveTo(20, 5, 10, -5, 0, 5);
+                        ctx.fill();
+                        ctx.restore();
+                    } else {
+                        ctx.fillStyle = p.color.replace(')', `,${alpha})`).replace('rgb',
+                            'rgba');
+                        if (p.color.startsWith('#')) {
+                            ctx.fillStyle = p.color;
+                            ctx.globalAlpha = alpha;
+                        }
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.globalAlpha = 1;
+                    }
+                }
+            }
+
+            // Обработка нажатий клавиш
+            function handleKeyDown(e) {
+                if (laneKeys.includes(e.key)) {
+                    e.preventDefault();
+                    if (!pressedKeys.has(e.key)) {
+                        pressedKeys.add(e.key);
+                        const laneIndex = laneKeys.indexOf(e.key);
+
+                        // Поиск ближайшей стрелки в зоне попадания
+                        let bestArrow = null;
+                        let bestDist = Infinity;
+                        for (const arrow of arrows) {
+                            if (arrow.lane === laneIndex && arrow.active) {
+                                const dist = Math.abs(arrow.y - RECEPTOR_Y);
+                                if (dist < HIT_WINDOW && dist < bestDist) {
+                                    bestDist = dist;
+                                    bestArrow = arrow;
+                                }
+                            }
+                        }
+
+                        if (bestArrow) {
+                            // Попадание!
+                            bestArrow.active = false;
+                            combo++;
+                            if (combo > maxCombo) maxCombo = combo;
+                            progress = Math.min(PROGRESS_MAX, progress + 1);
+                            lastHitTime = gameTime;
+                            const hitQuality = bestDist < 15 ? 'perfect' : bestDist < 28 ? 'good' : 'ok';
+                            const particleCount = hitQuality === 'perfect' ? 14 : hitQuality === 'good' ? 8 :
+                                5;
+                            const particleColor = hitQuality === 'perfect' ? '#ffd700' : hitQuality ===
+                                'good' ? '#ffb347' : '#ff8c42';
+                            spawnParticles(laneX[laneIndex], RECEPTOR_Y, particleCount, particleColor, 50 +
+                                (hitQuality === 'perfect' ? 30 : 0), 0.6);
+                            if (hitQuality === 'perfect') {
+                                score += 5;
+                            }
+                            // Удаляем стрелку
+                            bestArrow.y = RECEPTOR_Y;
+                            const idx = arrows.indexOf(bestArrow);
+                            if (idx >= 0 && bestDist < 8) {
+                                arrows.splice(idx, 1);
+                            }
+                        } else {
+                            // Промах по клавише
+                            combo = 0;
+                            missFlashTimer = 0.15;
+                        }
+
+                        // Проверка на начало кормления
+                        if (progress >= PROGRESS_MAX && !feedingInProgress && playerState === 'idle') {
+                            startFeedingCycle();
+                        }
+                    }
+                }
+            }
+
+            function handleKeyUp(e) {
+                if (laneKeys.includes(e.key)) {
+                    e.preventDefault();
+                    pressedKeys.delete(e.key);
+                }
+            }
+
+            // Игровой цикл
+            let lastTime = performance.now();
+
+            function gameLoop(timestamp) {
+                let dt = (timestamp - lastTime) / 1000;
+                if (dt > 0.1) dt = 0.1; // Защита от больших скачков
+                if (dt <= 0) dt = 0.016;
+                lastTime = timestamp;
+
+                gameTime += dt;
+
+                // Обновление
+                updateArrows(dt);
+                updatePlayer(dt);
+                updateParticles(dt);
+
+                if (raccoonHappyTimer > 0) raccoonHappyTimer -= dt;
+                if (successFlash > 0) successFlash -= dt;
+                if (missFlashTimer > 0) missFlashTimer -= dt;
+                if (showInstructions) {
+                    instructionsFade += dt;
+                    if (instructionsFade > 6) {
+                        showInstructions = false;
+                        instructionOverlay.style.opacity = '0';
+                    }
+                }
+
+                // Проверка прогресса (на случай если игрок в idle)
+                if (progress >= PROGRESS_MAX && !feedingInProgress && playerState === 'idle') {
+                    startFeedingCycle();
+                }
+
+                // Отрисовка
+                ctx.clearRect(0, 0, W, H);
+                drawBackground();
+                drawLaneBackgrounds();
+                drawCage();
+                drawRaccoon(115, 330, raccoonHappyTimer > 0);
+                drawFoodTable();
+                drawReceptors();
+
+                // Отрисовка стрелок
+                for (const arrow of arrows) {
+                    if (arrow.active || arrow.y < RECEPTOR_Y + 40) {
+                        const alpha = arrow.active ? 1 : Math.max(0, 1 - (arrow.y - RECEPTOR_Y - 20) / 40);
+                        drawArrow(laneX[arrow.lane], arrow.y, arrow.lane, 0.9, alpha);
+                    }
+                }
+
+                // Отрисовка игрока
+                const playerY = PLAYER_Y_GROUND;
+                drawPlayer(playerX, playerY, playerState);
+
+                // Отрисовка частиц
+                drawParticles();
+
+                // Отрисовка UI
+                drawProgressBar();
+                drawUI();
+
+                // Эффект вспышки при кормлении
+                if (successFlash > 0) {
+                    ctx.fillStyle = `rgba(255,220,100,${successFlash * 0.35})`;
+                    ctx.fillRect(0, 0, W, H);
+                    wrapper.classList.add('success-flash');
+                } else {
+                    wrapper.classList.remove('success-flash');
+                }
+
+                // Эффект промаха
+                if (missFlashTimer > 0) {
+                    ctx.fillStyle = `rgba(255,60,60,${missFlashTimer * 0.2})`;
+                    ctx.fillRect(0, 0, W, H);
+                }
+
+                // Инструкция
+                if (showInstructions && instructionsFade < 5.5) {
+                    instructionOverlay.style.opacity = Math.min(1, instructionsFade / 1.5);
+                }
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            // События
+            window.addEventListener('keydown', handleKeyDown);
+            window.addEventListener('keyup', handleKeyUp);
+
+            // Предотвращение скролла стрелками
+            window.addEventListener('keydown', function(e) {
+                if (laneKeys.includes(e.key)) {
+                    e.preventDefault();
+                }
+            }, { passive: false });
+
+            // Запуск игры
+            instructionOverlay.style.opacity = '1';
+            instructionOverlay.style.transition = 'opacity 0.8s';
+            requestAnimationFrame(gameLoop);
+
+            console.log('🦝 Игра "Покорми енота!" готова!');
+            console.log('   Нажимай стрелки ← ↑ ↓ → когда они попадают в зону!');
+            console.log('   Накорми енота, набрав ' + PROGRESS_MAX + ' точных попаданий!');
+            console.log('   🍎 Еда на столе справа | 🦝 Енот в клетке слева');
+        })();
+    </script>
+</body>
+</html>

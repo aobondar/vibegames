@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Вайбкод игры Арсения</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #008080;
+            font-family: 'MS Sans Serif', 'Microsoft Sans Serif', 'Segoe UI', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .window {
+            background: #c0c0c0;
+            border: 2px solid;
+            border-color: #ffffff #808080 #808080 #ffffff;
+            box-shadow: 2px 2px 0px #000000;
+            width: 100%;
+            max-width: 650px;
+            position: relative;
+        }
+
+        .title-bar {
+            background: linear-gradient(90deg, #000080, #1084d0);
+            color: white;
+            padding: 3px 4px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: default;
+            user-select: none;
+        }
+
+        .title-bar-left {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .title-bar-icon {
+            width: 18px;
+            height: 18px;
+        }
+
+        .title-bar-buttons {
+            display: flex;
+            gap: 2px;
+        }
+
+        .title-bar-btn {
+            background: #c0c0c0;
+            border: 2px solid;
+            border-color: #ffffff #808080 #808080 #ffffff;
+            width: 20px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: bold;
+            color: black;
+            cursor: pointer;
+            padding: 0;
+            line-height: 1;
+        }
+
+        .title-bar-btn:active {
+            border-color: #808080 #ffffff #ffffff #808080;
+        }
+
+        .title-bar-btn.minimize {
+            font-size: 16px;
+            line-height: 0.6;
+        }
+
+        .title-bar-btn.maximize {
+            font-size: 12px;
+        }
+
+        .title-bar-btn.close {
+            font-size: 12px;
+        }
+
+        .menu-bar {
+            background: #c0c0c0;
+            padding: 3px 6px;
+            display: flex;
+            gap: 15px;
+            font-size: 13px;
+            border-bottom: 1px solid #808080;
+            user-select: none;
+        }
+
+        .menu-item {
+            cursor: pointer;
+            padding: 1px 4px;
+        }
+
+        .menu-item:hover {
+            background: #000080;
+            color: white;
+        }
+
+        .address-bar {
+            background: #c0c0c0;
+            padding: 5px 6px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            border-bottom: 1px solid #808080;
+        }
+
+        .address-label {
+            white-space: nowrap;
+        }
+
+        .address-input {
+            flex: 1;
+            background: white;
+            border: 2px solid;
+            border-color: #808080 #ffffff #ffffff #808080;
+            padding: 2px 6px;
+            font-family: 'MS Sans Serif', 'Microsoft Sans Serif', 'Segoe UI', sans-serif;
+            font-size: 13px;
+            color: black;
+            outline: none;
+        }
+
+        .file-area {
+            background: white;
+            border: 2px solid;
+            border-color: #808080 #ffffff #ffffff #808080;
+            margin: 4px;
+            padding: 8px;
+            min-height: 300px;
+        }
+
+        .file-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-content: flex-start;
+        }
+
+        .file-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 75px;
+            cursor: pointer;
+            padding: 6px 4px;
+            border-radius: 2px;
+            text-align: center;
+            user-select: none;
+            transition: background 0.05s;
+        }
+
+        .file-item:hover {
+            background: #000080;
+            color: white;
+        }
+
+        .file-item.selected {
+            background: #000080;
+            color: white;
+            outline: 1px dotted #ffffff;
+            outline-offset: -2px;
+        }
+
+        .file-item:active {
+            background: #000080;
+            color: white;
+        }
+
+        .file-icon {
+            width: 48px;
+            height: 48px;
+            margin-bottom: 4px;
+            image-rendering: pixelated;
+        }
+
+        .file-icon svg {
+            width: 48px;
+            height: 48px;
+            display: block;
+        }
+
+        .file-name {
+            font-size: 12px;
+            word-wrap: break-word;
+            max-width: 70px;
+            line-height: 1.2;
+        }
+
+        .status-bar {
+            background: #c0c0c0;
+            border-top: 1px solid #808080;
+            padding: 3px 6px;
+            font-size: 12px;
+            display: flex;
+            gap: 15px;
+        }
+
+        /* Стили для двойного клика на мобилке */
+        @media (max-width: 500px) {
+            .file-item {
+                width: 65px;
+            }
+            .file-icon {
+                width: 40px;
+                height: 40px;
+            }
+            .file-icon svg {
+                width: 40px;
+                height: 40px;
+            }
+            .file-name {
+                font-size: 11px;
+                max-width: 60px;
+            }
+            .title-bar {
+                font-size: 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="window">
+        <!-- Title Bar -->
+        <div class="title-bar">
+            <div class="title-bar-left">
+                <svg class="title-bar-icon" viewBox="0 0 18 18">
+                    <rect x="1" y="1" width="16" height="16" fill="#c0c0c0" stroke="#808080" stroke-width="1"/>
+                    <rect x="3" y="3" width="12" height="10" fill="#ffff00" stroke="#808080" stroke-width="0.5"/>
+                </svg>
+                <span>📁 Вайбкод игры Арсения</span>
+            </div>
+            <div class="title-bar-buttons">
+                <button class="title-bar-btn minimize" title="Свернуть">_</button>
+                <button class="title-bar-btn maximize" title="Развернуть">□</button>
+                <button class="title-bar-btn close" title="Закрыть">✕</button>
+            </div>
+        </div>
+
+        <!-- Menu Bar -->
+        <div class="menu-bar">
+            <span class="menu-item">Файл</span>
+            <span class="menu-item">Правка</span>
+            <span class="menu-item">Вид</span>
+            <span class="menu-item">Избранное</span>
+            <span class="menu-item">Справка</span>
+        </div>
+
+        <!-- Address Bar -->
+        <div class="address-bar">
+            <span class="address-label">📍 Адрес:</span>
+            <input class="address-input" type="text" value="C:\Games\Вайбкод_игры_Арсения" readonly>
+        </div>
+
+        <!-- File Area -->
+        <div class="file-area">
+            <div class="file-list" id="gameList">
+                <!-- Игры будут добавлены через JavaScript -->
+            </div>
+        </div>
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <span id="itemCount">0 объектов</span>
+            <span>|</span>
+            <span>Мой компьютер</span>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // СПИСОК ИГР — ДОБАВЛЯЙ НОВЫЕ СЮДА
+        // ============================================
+        const games = [
+            {
+                name: "Кошки-мышки",
+                fileName: "cat_vs_mouse.html",
+                description: "Игра про кота и мышь"
+            },
+            {
+                name: "Глупые шахматы",
+                fileName: "stupid_chess.html",
+                description: "Шахматы с ИИ"
+            },
+            {
+                name: "Бомбермен",
+                fileName: "bomberman.html",
+                description: "Классический бомбермен"
+            },
+            {
+                name: "Покорми енота",
+                fileName: "racoon_feed.html",
+                description: "Кормим голодного енота"
+            },
+            {
+                name: "Футбол Minecraft",
+                fileName: "minecraft_football.html",
+                description: "Футбол в стиле Minecraft"
+            }
+        ];
+
+        // ============================================
+        // НЕ ТРОГАЙ КОД НИЖЕ (если не хочешь)
+        // ============================================
+
+        const gameListContainer = document.getElementById('gameList');
+        const itemCountSpan = document.getElementById('itemCount');
+        let selectedItem = null;
+
+        // Генерация иконки в стиле Win95 (пиксельная)
+        function getGameIcon(index) {
+            const colors = ['#ff6b6b', '#4ecdc4', '#ffe66d', '#a29bfe', '#fd79a8', '#55efc4', '#fab1a0', '#81ecec'];
+            const color = colors[index % colors.length];
+            
+            return `
+                <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="2" y="4" width="42" height="36" rx="2" fill="white" stroke="#808080" stroke-width="2"/>
+                    <rect x="4" y="6" width="14" height="14" fill="${color}" stroke="#404040" stroke-width="1"/>
+                    <rect x="20" y="6" width="14" height="14" fill="${color}" stroke="#404040" stroke-width="1" opacity="0.6"/>
+                    <rect x="4" y="22" width="14" height="14" fill="${color}" stroke="#404040" stroke-width="1" opacity="0.7"/>
+                    <rect x="20" y="22" width="14" height="14" fill="${color}" stroke="#404040" stroke-width="1" opacity="0.4"/>
+                    <text x="24" y="44" text-anchor="middle" font-size="7" fill="#404040" font-family="monospace">GAME</text>
+                </svg>
+            `;
+        }
+
+        // Рендер списка игр
+        function renderGames() {
+            gameListContainer.innerHTML = '';
+
+            games.forEach((game, index) => {
+                const fileItem = document.createElement('div');
+                fileItem.className = 'file-item';
+                fileItem.setAttribute('data-index', index);
+                fileItem.setAttribute('data-filename', game.fileName);
+                fileItem.title = `${game.name}\n${game.description}\nФайл: ${game.fileName}`;
+
+                fileItem.innerHTML = `
+                    <div class="file-icon">
+                        ${getGameIcon(index)}
+                    </div>
+                    <div class="file-name">${game.name}</div>
+                `;
+
+                // Клик — выбор элемента
+                fileItem.addEventListener('click', (e) => {
+                    // Снимаем выделение с предыдущего
+                    if (selectedItem) {
+                        selectedItem.classList.remove('selected');
+                    }
+                    // Выделяем текущий
+                    fileItem.classList.add('selected');
+                    selectedItem = fileItem;
+                    updateStatusBar(game);
+                });
+
+                // Двойной клик — запуск игры
+                fileItem.addEventListener('dblclick', () => {
+                    launchGame(game);
+                });
+
+                // Тач-устройства: два быстрых тапа = двойной клик
+                let lastTap = 0;
+                fileItem.addEventListener('touchend', (e) => {
+                    const currentTime = new Date().getTime();
+                    const tapLength = currentTime - lastTap;
+                    if (tapLength < 300 && tapLength > 0) {
+                        e.preventDefault();
+                        launchGame(game);
+                    }
+                    lastTap = currentTime;
+                });
+
+                gameListContainer.appendChild(fileItem);
+            });
+
+            itemCountSpan.textContent = `${games.length} объект(ов)`;
+        }
+
+        // Запуск игры
+        function launchGame(game) {
+            const gamePath = `games/${game.fileName}`;
+            
+            // Проверяем, существует ли файл (HEAD запрос)
+            fetch(gamePath, { method: 'HEAD' })
+                .then(response => {
+                    if (response.ok) {
+                        window.location.href = gamePath;
+                    } else {
+                        alert(`⚠️ Файл "${game.fileName}" не найден!\n\nПоложи его в папку games/ рядом с index.html`);
+                    }
+                })
+                .catch(() => {
+                    // Если fetch не сработал (например, локально), пробуем открыть
+                    window.location.href = gamePath;
+                });
+        }
+
+        // Обновление статус-бара
+        function updateStatusBar(game) {
+            itemCountSpan.textContent = `Выбрано: ${game.name} | ${game.fileName}`;
+        }
+
+        // Сброс статус-бара при клике мимо
+        document.querySelector('.file-area').addEventListener('click', function(e) {
+            if (e.target === this) {
+                if (selectedItem) {
+                    selectedItem.classList.remove('selected');
+                    selectedItem = null;
+                }
+                itemCountSpan.textContent = `${games.length} объект(ов)`;
+            }
+        });
+
+        // Анимация кнопок окна (чисто визуальная)
+        document.querySelector('.close').addEventListener('click', () => {
+            alert('👋 Окно закрыто! (на самом деле нет, это же сайт)');
+        });
+        document.querySelector('.minimize').addEventListener('click', () => {
+            alert('➖ Окно свернуто в трей! (шутка)');
+        });
+        document.querySelector('.maximize').addEventListener('click', () => {
+            alert('⬜ Окно развернуто! (оно и так максимальное)');
+        });
+
+        // Запускаем рендер
+        renderGames();
+
+        console.log('🕹️ Вайбкод игры Арсения загружены!');
+        console.log('📁 Всего игр:', games.length);
+        console.log('💡 Чтобы добавить игру, отредактируй массив games в коде');
+    </script>
+</body>
+</html>

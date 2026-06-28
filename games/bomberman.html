@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Bomberman - Два игрока</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg);
+            font-family: 'Segoe UI', 'Arial', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            pointer-events: none;
+            display: flex;
+            justify-content: space-between;
+            padding: 16px 24px;
+            z-index: 10;
+        }
+
+        .player-info {
+            background: rgba(0, 0, 0, 0.7);
+            border-radius: 14px;
+            padding: 12px 18px;
+            color: #fff;
+            text-align: center;
+            min-width: 120px;
+            backdrop-filter: blur(8px);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            transition: all 0.3s;
+        }
+
+        .player-info.p1 {
+            border-color: rgba(70, 140, 255, 0.7);
+            box-shadow: 0 0 20px rgba(70, 140, 255, 0.25);
+        }
+        .player-info.p2 {
+            border-color: rgba(255, 80, 80, 0.7);
+            box-shadow: 0 0 20px rgba(255, 80, 80, 0.25);
+        }
+
+        .player-info .name {
+            font-weight: 700;
+            font-size: 15px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        .p1 .name {
+            color: #6eb5ff;
+        }
+        .p2 .name {
+            color: #ff6b6b;
+        }
+        .player-info .wins {
+            font-size: 28px;
+            font-weight: 900;
+            line-height: 1;
+        }
+        .player-info .stat {
+            font-size: 11px;
+            opacity: 0.7;
+            margin-top: 3px;
+        }
+        .player-info .blast {
+            display: inline-block;
+            background: #ff9800;
+            color: #000;
+            border-radius: 50%;
+            width: 22px;
+            height: 22px;
+            line-height: 22px;
+            font-weight: 900;
+            font-size: 13px;
+            margin-top: 4px;
+        }
+
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            font-size: 36px;
+            font-weight: 900;
+            text-align: center;
+            pointer-events: none;
+            z-index: 20;
+            text-shadow: 0 0 30px rgba(0, 0, 0, 0.9), 0 4px 8px rgba(0, 0, 0, 0.7);
+            transition: opacity 0.4s;
+            letter-spacing: 2px;
+        }
+        #message.hidden {
+            opacity: 0;
+        }
+
+        #controls-hint {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 12px;
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+            letter-spacing: 0.5px;
+            line-height: 1.6;
+        }
+        #controls-hint span {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            padding: 2px 7px;
+            margin: 0 2px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.85);
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="hud">
+            <div class="player-info p1">
+                <div class="name">🔵 Игрок 1</div>
+                <div class="wins" id="wins1">0</div>
+                <div class="stat">WASD + C</div>
+                <div class="blast" id="blast1">💥2</div>
+            </div>
+            <div class="player-info p2">
+                <div class="name">🔴 Игрок 2</div>
+                <div class="wins" id="wins2">0</div>
+                <div class="stat">Стрелки + M</div>
+                <div class="blast" id="blast2">💥2</div>
+            </div>
+        </div>
+        <div id="message" class="hidden"></div>
+        <div id="controls-hint">
+            <span>WASD</span> движение • <span>C</span> бомба &nbsp;|&nbsp;
+            <span>←↑↓→</span> движение • <span>M</span> бомба
+        </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ─────────────────────────────────────
+        // КОНФИГУРАЦИЯ
+        // ─────────────────────────────────────
+        const GRID_SIZE = 13;
+        const CELL_SIZE = 1;
+        const WORLD_OFFSET = (GRID_SIZE - 1) / 2;
+        const BOMB_FUSE = 3.0;
+        const INITIAL_BLAST_RADIUS = 2;
+        const MAX_BLAST_RADIUS = 7;
+        const MOVE_DURATION = 0.13;
+        const EXPLOSION_DURATION = 0.7;
+        const CHAIN_DELAY = 0.15;
+        const ROUND_DELAY = 2.5;
+        const DESTRUCTIBLE_WALL_CHANCE = 0.42;
+        const POWERUP_COUNT = 5;
+
+        // ─────────────────────────────────────
+        // THREE.JS НАСТРОЙКА
+        // ─────────────────────────────────────
+        const container = document.getElementById('game-container');
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        container.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#1a1a2e');
+        scene.fog = new THREE.Fog('#1a1a2e', 8, 30);
+
+        const aspect = window.innerWidth / window.innerHeight;
+        const frustumSize = 15;
+        const camera = new THREE.OrthographicCamera(
+            -frustumSize * aspect / 2,
+            frustumSize * aspect / 2,
+            frustumSize / 2,
+            -frustumSize / 2,
+            0.5,
+            40
+        );
+        camera.position.set(0, 13.5, 3.5);
+        camera.lookAt(0, 0, -0.3);
+
+        // Освещение
+        const ambientLight = new THREE.AmbientLight('#8899bb', 2.5);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight('#ffffff', 6);
+        sunLight.position.set(8, 16, -2);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 0.5;
+        sunLight.shadow.camera.far = 60;
+        sunLight.shadow.camera.left = -20;
+        sunLight.shadow.camera.right = 20;
+        sunLight.shadow.camera.top = 20;
+        sunLight.shadow.camera.bottom = -20;
+        sunLight.shadow.bias = -0.0003;
+        sunLight.shadow.normalBias = 0.02;
+        scene.add(sunLight);
+
+        const fillLight = new THREE.DirectionalLight('#8899cc', 1.5);
+        fillLight.position.set(-4, 8, 5);
+        scene.add(fillLight);
+
+        // ─────────────────────────────────────
+        // МАТЕРИАЛЫ
+        // ─────────────────────────────────────
+        const matFloor = new THREE.MeshStandardMaterial({
+            color: '#3a3a4a',
+            roughness: 0.7,
+            metalness: 0.1,
+        });
+
+        const matFloorAlt = new THREE.MeshStandardMaterial({
+            color: '#343440',
+            roughness: 0.75,
+            metalness: 0.08,
+        });
+
+        const matIndestructible = new THREE.MeshStandardMaterial({
+            color: '#5a5a6e',
+            roughness: 0.4,
+            metalness: 0.35,
+        });
+
+        const matDestructible = new THREE.MeshStandardMaterial({
+            color: '#b8936e',
+            roughness: 0.55,
+            metalness: 0.05,
+        });
+
+        const matPlayer1 = new THREE.MeshStandardMaterial({
+            color: '#4499ee',
+            roughness: 0.25,
+            metalness: 0.3,
+            emissive: '#112244',
+            emissiveIntensity: 0.4,
+        });
+
+        const matPlayer1Head = new THREE.MeshStandardMaterial({
+            color: '#77bbff',
+            roughness: 0.2,
+            metalness: 0.2,
+            emissive: '#223355',
+            emissiveIntensity: 0.3,
+        });
+
+        const matPlayer2 = new THREE.MeshStandardMaterial({
+            color: '#e84444',
+            roughness: 0.25,
+            metalness: 0.3,
+            emissive: '#441111',
+            emissiveIntensity: 0.4,
+        });
+
+        const matPlayer2Head = new THREE.MeshStandardMaterial({
+            color: '#ff7777',
+            roughness: 0.2,
+            metalness: 0.2,
+            emissive: '#552222',
+            emissiveIntensity: 0.3,
+        });
+
+        const matBomb = new THREE.MeshStandardMaterial({
+            color: '#1a1a1a',
+            roughness: 0.3,
+            metalness: 0.6,
+        });
+
+        const matBombFuse = new THREE.MeshStandardMaterial({
+            color: '#ff6600',
+            roughness: 0.2,
+            metalness: 0.1,
+            emissive: '#ff4400',
+            emissiveIntensity: 1.5,
+        });
+
+        const matExplosion = new THREE.MeshStandardMaterial({
+            color: '#ff6622',
+            roughness: 0.2,
+            metalness: 0.0,
+            emissive: '#ff4400',
+            emissiveIntensity: 2.5,
+            transparent: true,
+            opacity: 0.9,
+        });
+
+        const matPowerUp = new THREE.MeshStandardMaterial({
+            color: '#ffcc00',
+            roughness: 0.1,
+            metalness: 0.4,
+            emissive: '#ff8800',
+            emissiveIntensity: 2.0,
+        });
+
+        // ─────────────────────────────────────
+        // ИГРОВЫЕ ДАННЫЕ
+        // ─────────────────────────────────────
+        const grid = []; // 'empty' | 'indestructible' | 'destructible' | 'powerup'
+        const gridPowerUps = []; // true если под разрушаемой стеной бонус
+        let player1 = null;
+        let player2 = null;
+        let bombs = [];
+        let explosions = [];
+        let powerUps = [];
+        let wins1 = 0;
+        let wins2 = 0;
+        let gameState = 'playing'; // 'playing' | 'round_over' | 'paused'
+        let roundOverTimer = 0;
+        let roundWinner = null;
+
+        // Группы для организации сцены
+        const floorGroup = new THREE.Group();
+        const wallsGroup = new THREE.Group();
+        const playersGroup = new THREE.Group();
+        const bombsGroup = new THREE.Group();
+        const explosionsGroup = new THREE.Group();
+        const powerUpsGroup = new THREE.Group();
+        scene.add(floorGroup);
+        scene.add(wallsGroup);
+        scene.add(playersGroup);
+        scene.add(bombsGroup);
+        scene.add(explosionsGroup);
+        scene.add(powerUpsGroup);
+
+        // ─────────────────────────────────────
+        // ГЕОМЕТРИИ (переиспользуемые)
+        // ─────────────────────────────────────
+        const geoFloorTile = new THREE.BoxGeometry(CELL_SIZE, 0.08, CELL_SIZE);
+        const geoWall = new THREE.BoxGeometry(CELL_SIZE * 0.9, 0.95, CELL_SIZE * 0.9);
+        const geoWallTop = new THREE.BoxGeometry(CELL_SIZE * 0.85, 0.12, CELL_SIZE * 0.85);
+        const geoBody = new THREE.CylinderGeometry(0.28, 0.32, 0.55, 16);
+        const geoHead = new THREE.SphereGeometry(0.24, 16, 12);
+        const geoBomb = new THREE.SphereGeometry(0.3, 20, 16);
+        const geoFuse = new THREE.CylinderGeometry(0.04, 0.06, 0.35, 8);
+        const geoExplosionCell = new THREE.BoxGeometry(CELL_SIZE * 0.85, 0.5, CELL_SIZE * 0.85);
+        const geoPowerUp = new THREE.TorusGeometry(0.22, 0.09, 8, 12);
+        const geoPowerUpInner = new THREE.SphereGeometry(0.16, 12, 8);
+        const geoBombRing = new THREE.TorusGeometry(0.33, 0.05, 8, 16);
+
+        // ─────────────────────────────────────
+        // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+        // ─────────────────────────────────────
+        function gridToWorld(row, col) {
+            return {
+                x: (col - WORLD_OFFSET) * CELL_SIZE,
+                y: 0,
+                z: (row - WORLD_OFFSET) * CELL_SIZE,
+            };
+        }
+
+        function worldToGrid(wx, wz) {
+            const col = Math.round(wx / CELL_SIZE + WORLD_OFFSET);
+            const row = Math.round(wz / CELL_SIZE + WORLD_OFFSET);
+            if (row < 0 || row >= GRID_SIZE || col < 0 || col >= GRID_SIZE) return null;
+            return { row, col };
+        }
+
+        function isWalkable(row, col, ignoreBombs = false, bombPlacerPlayer = null) {
+            if (row < 0 || row >= GRID_SIZE || col < 0 || col >= GRID_SIZE) return false;
+            const cell = grid[row][col];
+            if (cell === 'indestructible' || cell === 'destructible') return false;
+            if (!ignoreBombs) {
+                for (const bomb of bombs) {
+                    if (bomb.gridRow === row && bomb.gridCol === col) {
+                        if (bombPlacerPlayer && bomb.player === bombPlacerPlayer && !bomb.placerHasLeft) {
+                            continue;
+                        }
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        function getBombAt(row, col) {
+            return bombs.find(b => b.gridRow === row && b.gridCol === col) || null;
+        }
+
+        function getExplosionAt(row, col) {
+            return explosions.find(e => e.gridRow === row && e.gridCol === col) || null;
+        }
+
+        function getPowerUpAt(row, col) {
+            return powerUps.find(p => p.gridRow === row && p.gridCol === col && !p.collected) || null;
+        }
+
+        // ─────────────────────────────────────
+        // ГЕНЕРАЦИЯ ЛАБИРИНТА
+        // ─────────────────────────────────────
+        function generateMaze() {
+            // Очистка старого лабиринта
+            wallsGroup.clear();
+            powerUpsGroup.clear();
+            bombsGroup.clear();
+            explosionsGroup.clear();
+            playersGroup.clear();
+            bombs = [];
+            explosions = [];
+            powerUps = [];
+
+            // Инициализация сетки
+            for (let r = 0; r < GRID_SIZE; r++) {
+                grid[r] = [];
+                gridPowerUps[r] = [];
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    gridPowerUps[r][c] = false;
+                    if (r % 2 === 0 && c % 2 === 0) {
+                        grid[r][c] = 'indestructible';
+                    } else {
+                        grid[r][c] = 'empty';
+                    }
+                }
+            }
+
+            // Стартовые позиции всегда пустые
+            const p1Start = { row: 1, col: 1 };
+            const p2Start = { row: GRID_SIZE - 2, col: GRID_SIZE - 2 };
+            const protectedCells = new Set([
+                `${p1Start.row},${p1Start.col}`,
+                `${p2Start.row},${p2Start.col}`,
+                `${p1Start.row},${p1Start.col + 1}`,
+                `${p1Start.row + 1},${p1Start.col}`,
+                `${p2Start.row},${p2Start.col - 1}`,
+                `${p2Start.row - 1},${p2Start.col}`,
+            ]);
+
+            // Расстановка разрушаемых стен
+            const candidates = [];
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    if (grid[r][c] === 'empty' && !protectedCells.has(`${r},${c}`)) {
+                        candidates.push({ r, c });
+                    }
+                }
+            }
+
+            // Перемешиваем кандидатов
+            for (let i = candidates.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+            }
+
+            const targetWallCount = Math.floor(candidates.length * DESTRUCTIBLE_WALL_CHANCE);
+            for (let i = 0; i < Math.min(targetWallCount, candidates.length); i++) {
+                const { r, c } = candidates[i];
+                grid[r][c] = 'destructible';
+            }
+
+            // Проверка связности
+            if (!checkConnectivity(p1Start.row, p1Start.col, p2Start.row, p2Start.col)) {
+                // Удаляем случайные стены пока не будет пути
+                const wallCells = [];
+                for (let r = 0; r < GRID_SIZE; r++) {
+                    for (let c = 0; c < GRID_SIZE; c++) {
+                        if (grid[r][c] === 'destructible') {
+                            wallCells.push({ r, c });
+                        }
+                    }
+                }
+                for (let i = wallCells.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [wallCells[i], wallCells[j]] = [wallCells[j], wallCells[i]];
+                }
+                for (const { r, c } of wallCells) {
+                    grid[r][c] = 'empty';
+                    if (checkConnectivity(p1Start.row, p1Start.col, p2Start.row, p2Start.col)) break;
+                }
+            }
+
+            // Размещение бонусов под случайными разрушаемыми стенами
+            const destructibleCells = [];
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    if (grid[r][c] === 'destructible') {
+                        destructibleCells.push({ r, c });
+                    }
+                }
+            }
+            for (let i = destructibleCells.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [destructibleCells[i], destructibleCells[j]] = [destructibleCells[j], destructibleCells[i]];
+            }
+            const powerUpCount = Math.min(POWERUP_COUNT, destructibleCells.length);
+            for (let i = 0; i < powerUpCount; i++) {
+                const { r, c } = destructibleCells[i];
+                gridPowerUps[r][c] = true;
+            }
+
+            // Создание 3D-объектов
+            createFloorTiles();
+            createWalls();
+        }
+
+        function checkConnectivity(r1, c1, r2, c2) {
+            const visited = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(false));
+            const queue = [{ r: r1, c: c1 }];
+            visited[r1][c1] = true;
+            const dirs = [
+                [0, 1],
+                [0, -1],
+                [1, 0],
+                [-1, 0]
+            ];
+
+            while (queue.length > 0) {
+                const { r, c } = queue.shift();
+                if (r === r2 && c === c2) return true;
+                for (const [dr, dc] of dirs) {
+                    const nr = r + dr;
+                    const nc = c + dc;
+                    if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE && !visited[nr][nc]) {
+                        if (grid[nr][nc] !== 'indestructible' && grid[nr][nc] !== 'destructible') {
+                            visited[nr][nc] = true;
+                            queue.push({ r: nr, c: nc });
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        function createFloorTiles() {
+            floorGroup.clear();
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const { x, z } = gridToWorld(r, c);
+                    const mat = (r + c) % 2 === 0 ? matFloor : matFloorAlt;
+                    const tile = new THREE.Mesh(geoFloorTile, mat);
+                    tile.position.set(x, -0.04, z);
+                    tile.receiveShadow = true;
+                    tile.castShadow = false;
+                    floorGroup.add(tile);
+
+                    // Тонкая линия сетки
+                    const edgeGeo = new THREE.BoxGeometry(CELL_SIZE * 0.98, 0.015, CELL_SIZE * 0.98);
+                    const edgeMat = new THREE.MeshStandardMaterial({
+                        color: '#2a2a35',
+                        roughness: 0.9,
+                        metalness: 0,
+                        transparent: true,
+                        opacity: 0.5,
+                    });
+                    const edge = new THREE.Mesh(edgeGeo, edgeMat);
+                    edge.position.set(x, 0.005, z);
+                    edge.receiveShadow = true;
+                    floorGroup.add(edge);
+                }
+            }
+        }
+
+        function createWalls() {
+            wallsGroup.clear();
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    if (grid[r][c] === 'indestructible' || grid[r][c] === 'destructible') {
+                        const { x, z } = gridToWorld(r, c);
+                        const isIndestructible = grid[r][c] === 'indestructible';
+                        const mat = isIndestructible ? matIndestructible : matDestructible;
+
+                        const wall = new THREE.Mesh(geoWall, mat);
+                        wall.position.set(x, 0.475, z);
+                        wall.castShadow = true;
+                        wall.receiveShadow = true;
+                        wall.name = `wall-${r}-${c}`;
+                        wallsGroup.add(wall);
+
+                        // Верхняя грань (немного другой оттенок)
+                        const topMat = isIndestructible ?
+                            new THREE.MeshStandardMaterial({ color: '#6e6e82', roughness: 0.35, metalness: 0.4 }) :
+                            new THREE.MeshStandardMaterial({ color: '#d4b088', roughness: 0.5, metalness: 0.05 });
+                        const top = new THREE.Mesh(geoWallTop, topMat);
+                        top.position.set(x, 0.535, z);
+                        top.castShadow = true;
+                        top.receiveShadow = true;
+                        wallsGroup.add(top);
+
+                        // Для неразрушаемых — лёгкое свечение
+                        if (isIndestructible) {
+                            const glowGeo = new THREE.BoxGeometry(CELL_SIZE * 0.92, 0.04, CELL_SIZE * 0.92);
+                            const glowMat = new THREE.MeshStandardMaterial({
+                                color: '#8899cc',
+                                roughness: 0.2,
+                                metalness: 0.6,
+                                emissive: '#334466',
+                                emissiveIntensity: 0.6,
+                            });
+                            const glow = new THREE.Mesh(glowGeo, glowMat);
+                            glow.position.set(x, 0.545, z);
+                            wallsGroup.add(glow);
+                        }
+                    }
+                }
+            }
+        }
+
+        // ─────────────────────────────────────
+        // СОЗДАНИЕ ИГРОКОВ
+        // ─────────────────────────────────────
+        function createPlayerMesh(materialBody, materialHead, colorGlow) {
+            const group = new THREE.Group();
+
+            const body = new THREE.Mesh(geoBody, materialBody);
+            body.position.y = 0.35;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            const head = new THREE.Mesh(geoHead, materialHead);
+            head.position.y = 0.78;
+            head.castShadow = true;
+            head.receiveShadow = true;
+            group.add(head);
+
+            // Небольшой индикатор под игроком
+            const indicatorGeo = new THREE.CylinderGeometry(0.3, 0.34, 0.06, 24);
+            const indicatorMat = new THREE.MeshStandardMaterial({
+                color: colorGlow,
+                roughness: 0.15,
+                metalness: 0.2,
+                emissive: colorGlow,
+                emissiveIntensity: 0.8,
+                transparent: true,
+                opacity: 0.7,
+            });
+            const indicator = new THREE.Mesh(indicatorGeo, indicatorMat);
+            indicator.position.y = 0.04;
+            indicator.receiveShadow = true;
+            group.add(indicator);
+
+            return group;
+        }
+
+        function createPlayer(startRow, startCol, playerNum) {
+            const { x, z } = gridToWorld(startRow, startCol);
+            let mesh;
+            if (playerNum === 1) {
+                mesh = createPlayerMesh(matPlayer1, matPlayer1Head, '#4499ee');
+            } else {
+                mesh = createPlayerMesh(matPlayer2, matPlayer2Head, '#e84444');
+            }
+            mesh.position.set(x, 0, z);
+            playersGroup.add(mesh);
+
+            return {
+                row: startRow,
+                col: startCol,
+                targetRow: startRow,
+                targetCol: startCol,
+                mesh: mesh,
+                playerNum: playerNum,
+                blastRadius: INITIAL_BLAST_RADIUS,
+                isMoving: false,
+                moveProgress: 0,
+                moveStartX: x,
+                moveStartZ: z,
+                moveTargetX: x,
+                moveTargetZ: z,
+                alive: true,
+                activeBomb: null,
+            };
+        }
+
+        // ─────────────────────────────────────
+        // БОМБЫ, ВЗРЫВЫ, БОНУСЫ
+        // ─────────────────────────────────────
+        function createBombMesh() {
+            const group = new THREE.Group();
+            const bombSphere = new THREE.Mesh(geoBomb, matBomb);
+            bombSphere.position.y = 0.32;
+            bombSphere.castShadow = true;
+            group.add(bombSphere);
+
+            const fuse = new THREE.Mesh(geoFuse, matBombFuse);
+            fuse.position.y = 0.55;
+            fuse.castShadow = true;
+            group.add(fuse);
+
+            const ring = new THREE.Mesh(geoBombRing, matBombFuse);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.32;
+            group.add(ring);
+
+            return group;
+        }
+
+        function placeBomb(player) {
+            const row = player.row;
+            const col = player.col;
+            // Проверка: нет ли уже бомбы на этой клетке
+            if (getBombAt(row, col)) return;
+            // Проверка: не превышен лимит (1 активная бомба)
+            if (player.activeBomb && bombs.includes(player.activeBomb)) return;
+
+            const { x, z } = gridToWorld(row, col);
+            const mesh = createBombMesh();
+            mesh.position.set(x, 0, z);
+            mesh.scale.set(0.01, 0.01, 0.01);
+            bombsGroup.add(mesh);
+
+            const bomb = {
+                gridRow: row,
+                gridCol: col,
+                player: player,
+                mesh: mesh,
+                timeRemaining: BOMB_FUSE,
+                blastRadius: player.blastRadius,
+                placerHasLeft: false,
+                exploding: false,
+                scaleAnim: 0,
+            };
+            bombs.push(bomb);
+            player.activeBomb = bomb;
+        }
+
+        function createExplosionMesh() {
+            const group = new THREE.Group();
+            const main = new THREE.Mesh(geoExplosionCell, matExplosion.clone());
+            main.position.y = 0.25;
+            group.add(main);
+
+            const glowGeo = new THREE.BoxGeometry(CELL_SIZE * 0.7, 0.35, CELL_SIZE * 0.7);
+            const glowMat = new THREE.MeshStandardMaterial({
+                color: '#ff9944',
+                roughness: 0.1,
+                metalness: 0,
+                emissive: '#ff6600',
+                emissiveIntensity: 3.5,
+                transparent: true,
+                opacity: 0.7,
+            });
+            const glow = new THREE.Mesh(glowGeo, glowMat);
+            glow.position.y = 0.3;
+            group.add(glow);
+
+            return group;
+        }
+
+        function triggerExplosion(bomb, chainDelay = 0) {
+            if (bomb.exploding) return;
+            bomb.exploding = true;
+            bomb.timeRemaining = Math.min(bomb.timeRemaining, chainDelay);
+
+            // Убираем бомбу из activeBomb у игрока
+            if (bomb.player && bomb.player.activeBomb === bomb) {
+                bomb.player.activeBomb = null;
+            }
+        }
+
+        function processExplosion(bomb) {
+            const row = bomb.gridRow;
+            const col = bomb.gridCol;
+            const radius = bomb.blastRadius;
+
+            // Собираем все клетки взрыва
+            const blastCells = [{ r: row, c: col }];
+
+            const directions = [
+                [0, 1],
+                [0, -1],
+                [1, 0],
+                [-1, 0]
+            ];
+            for (const [dr, dc] of directions) {
+                for (let i = 1; i <= radius; i++) {
+                    const nr = row + dr * i;
+                    const nc = col + dc * i;
+                    if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) break;
+                    if (grid[nr][nc] === 'indestructible') break;
+                    blastCells.push({ r: nr, c: nc });
+                    if (grid[nr][nc] === 'destructible') break; // Взрыв останавливается на разрушаемой стене
+                }
+            }
+
+            // Создаём визуальные эффекты взрыва
+            for (const { r, c } of blastCells) {
+                if (getExplosionAt(r, c)) continue;
+                const { x, z } = gridToWorld(r, c);
+                const mesh = createExplosionMesh();
+                mesh.position.set(x, 0, z);
+                mesh.scale.set(0.01, 0.01, 0.01);
+                explosionsGroup.add(mesh);
+
+                const explosion = {
+                    gridRow: r,
+                    gridCol: c,
+                    mesh: mesh,
+                    timeRemaining: EXPLOSION_DURATION,
+                    scaleAnim: 0,
+                };
+                explosions.push(explosion);
+
+                // Разрушаем стены
+                if (grid[r][c] === 'destructible') {
+                    destroyWall(r, c);
+                }
+
+                // Цепная реакция на другие бомбы
+                const otherBomb = getBombAt(r, c);
+                if (otherBomb && otherBomb !== bomb && !otherBomb.exploding) {
+                    triggerExplosion(otherBomb, CHAIN_DELAY);
+                }
+            }
+
+            // Удаляем бомбу
+            removeBomb(bomb);
+
+            // Проверяем игроков в зоне взрыва
+            checkPlayerInBlast(blastCells);
+        }
+
+        function destroyWall(row, col) {
+            grid[row][col] = 'empty';
+            // Удаляем 3D-объекты стены
+            const toRemove = [];
+            wallsGroup.children.forEach(child => {
+                if (child.name === `wall-${row}-${col}`) {
+                    toRemove.push(child);
+                }
+                // Также удаляем верхние части рядом
+                const wpos = child.position;
+                const gpos = worldToGrid(wpos.x, wpos.z);
+                if (gpos && gpos.row === row && gpos.col === col) {
+                    toRemove.push(child);
+                }
+            });
+            toRemove.forEach(c => {
+                wallsGroup.remove(c);
+                if (c.geometry && c.geometry !== geoWall && c.geometry !== geoWallTop &&
+                    c.geometry !== geoFloorTile) {
+                    c.geometry.dispose();
+                }
+                if (c.material && Array.isArray(c.material)) {
+                    c.material.forEach(m => m.dispose());
+                } else if (c.material && c.material !== matIndestructible && c.material !== matDestructible &&
+                    c.material !== matFloor && c.material !== matFloorAlt) {
+                    c.material.dispose();
+                }
+            });
+
+            // Появление бонуса
+            if (gridPowerUps[row][col]) {
+                gridPowerUps[row][col] = false;
+                spawnPowerUp(row, col);
+            }
+        }
+
+        function removeBomb(bomb) {
+            const idx = bombs.indexOf(bomb);
+            if (idx >= 0) {
+                bombs.splice(idx, 1);
+            }
+            if (bomb.mesh) {
+                bombsGroup.remove(bomb.mesh);
+                bomb.mesh.traverse(child => {
+                    if (child.geometry && child.geometry !== geoBomb && child.geometry !== geoFuse &&
+                        child.geometry !== geoBombRing) {
+                        child.geometry.dispose();
+                    }
+                    if (child.material && child.material !== matBomb && child.material !== matBombFuse) {
+                        child.material.dispose();
+                    }
+                });
+            }
+            if (bomb.player && bomb.player.activeBomb === bomb) {
+                bomb.player.activeBomb = null;
+            }
+        }
+
+        function checkPlayerInBlast(blastCells) {
+            const blastSet = new Set(blastCells.map(b => `${b.r},${b.c}`));
+            for (const player of [player1, player2]) {
+                if (!player.alive) continue;
+                if (blastSet.has(`${player.row},${player.col}`)) {
+                    killPlayer(player);
+                }
+                // Также проверяем если игрок в процессе движения через клетку взрыва
+                if (player.isMoving && player.alive) {
+                    const midR = (player.row + player.targetRow) / 2;
+                    const midC = (player.col + player.targetCol) / 2;
+                    if (blastSet.has(`${Math.round(midR)},${Math.round(midC)}`)) {
+                        killPlayer(player);
+                    }
+                }
+            }
+        }
+
+        function killPlayer(player) {
+            if (!player.alive) return;
+            player.alive = false;
+            // Анимация смерти
+            player.mesh.scale.set(1, 1, 1);
+            player.mesh.userData = { dying: true, deathTimer: 0.6 };
+        }
+
+        function spawnPowerUp(row, col) {
+            const { x, z } = gridToWorld(row, col);
+            const group = new THREE.Group();
+
+            const torus = new THREE.Mesh(geoPowerUp, matPowerUp);
+            torus.position.y = 0.35;
+            torus.rotation.x = Math.PI / 2;
+            group.add(torus);
+
+            const inner = new THREE.Mesh(geoPowerUpInner, matPowerUp);
+            inner.position.y = 0.35;
+            group.add(inner);
+
+            group.position.set(x, 0, z);
+            group.scale.set(0.01, 0.01, 0.01);
+            powerUpsGroup.add(group);
+
+            const powerUp = {
+                gridRow: row,
+                gridCol: col,
+                mesh: group,
+                collected: false,
+                scaleAnim: 0,
+                bobOffset: Math.random() * Math.PI * 2,
+            };
+            powerUps.push(powerUp);
+        }
+
+        function collectPowerUp(player, powerUp) {
+            if (powerUp.collected) return;
+            powerUp.collected = true;
+            player.blastRadius = Math.min(player.blastRadius + 1, MAX_BLAST_RADIUS);
+            // Анимация сбора
+            powerUp.mesh.userData = { collected: true, collectTimer: 0.4 };
+            updateHUD();
+        }
+
+        // ─────────────────────────────────────
+        // HUD
+        // ─────────────────────────────────────
+        function updateHUD() {
+            document.getElementById('wins1').textContent = wins1;
+            document.getElementById('wins2').textContent = wins2;
+            document.getElementById('blast1').textContent = '💥' + player1.blastRadius;
+            document.getElementById('blast2').textContent = '💥' + player2.blastRadius;
+        }
+
+        function showMessage(text, duration = 2.0) {
+            const msgEl = document.getElementById('message');
+            msgEl.textContent = text;
+            msgEl.classList.remove('hidden');
+            if (duration > 0) {
+                clearTimeout(msgEl._timeout);
+                msgEl._timeout = setTimeout(() => {
+                    msgEl.classList.add('hidden');
+                }, duration * 1000);
+            }
+        }
+
+        // ─────────────────────────────────────
+        // СБРОС РАУНДА
+        // ─────────────────────────────────────
+        function resetRound() {
+            // Очистка
+            bombsGroup.clear();
+            explosionsGroup.clear();
+            powerUpsGroup.clear();
+            playersGroup.clear();
+            bombs = [];
+            explosions = [];
+            powerUps = [];
+
+            // Генерация нового лабиринта
+            generateMaze();
+
+            // Создание игроков
+            const p1Start = { row: 1, col: 1 };
+            const p2Start = { row: GRID_SIZE - 2, col: GRID_SIZE - 2 };
+            player1 = createPlayer(p1Start.row, p1Start.col, 1);
+            player2 = createPlayer(p2Start.row, p2Start.col, 2);
+
+            gameState = 'playing';
+            roundOverTimer = 0;
+            roundWinner = null;
+            updateHUD();
+            document.getElementById('message').classList.add('hidden');
+        }
+
+        function endRound(winner) {
+            if (gameState === 'round_over') return;
+            gameState = 'round_over';
+            roundOverTimer = ROUND_DELAY;
+            roundWinner = winner;
+
+            if (winner === 1) {
+                wins1++;
+                showMessage('🔵 Игрок 1 выиграл раунд!', ROUND_DELAY);
+            } else if (winner === 2) {
+                wins2++;
+                showMessage('🔴 Игрок 2 выиграл раунд!', ROUND_DELAY);
+            } else {
+                showMessage('💀 Ничья!', ROUND_DELAY);
+            }
+            updateHUD();
+        }
+
+        // ─────────────────────────────────────
+        // ВВОД
+        // ─────────────────────────────────────
+        const keys = {};
+        const justPressed = {};
+
+        window.addEventListener('keydown', (e) => {
+            if (!keys[e.key]) {
+                justPressed[e.key] = true;
+            }
+            keys[e.key] = true;
+            e.preventDefault();
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+            e.preventDefault();
+        });
+
+        function consumeJustPressed(key) {
+            if (justPressed[key]) {
+                justPressed[key] = false;
+                return true;
+            }
+            return false;
+        }
+
+        function clearJustPressed() {
+            for (const k in justPressed) {
+                justPressed[k] = false;
+            }
+        }
+
+        function tryMovePlayer(player, dr, dc) {
+            if (!player.alive) return;
+            if (player.isMoving) return;
+            if (gameState !== 'playing') return;
+
+            const newRow = player.row + dr;
+            const newCol = player.col + dc;
+            if (!isWalkable(newRow, newCol, false, player)) return;
+
+            // Проверка: не выходит ли за границы
+            if (newRow < 0 || newRow >= GRID_SIZE || newCol < 0 || newCol >= GRID_SIZE) return;
+
+            player.targetRow = newRow;
+            player.targetCol = newCol;
+            const { x, z } = gridToWorld(newRow, newCol);
+            player.moveTargetX = x;
+            player.moveTargetZ = z;
+            player.moveStartX = player.mesh.position.x;
+            player.moveStartZ = player.mesh.position.z;
+            player.isMoving = true;
+            player.moveProgress = 0;
+
+            // Проверка: сошёл ли игрок с клетки своей бомбы
+            if (player.activeBomb && player.activeBomb.gridRow === player.row &&
+                player.activeBomb.gridCol === player.col &&
+                player.activeBomb.player === player) {
+                player.activeBomb.placerHasLeft = true;
+            }
+
+            // Сбор бонуса на целевой клетке
+            const pu = getPowerUpAt(newRow, newCol);
+            if (pu) {
+                collectPowerUp(player, pu);
+            }
+
+            // Проверка: не попал ли игрок во взрыв
+            if (getExplosionAt(newRow, newCol)) {
+                killPlayer(player);
+            }
+        }
+
+        // ─────────────────────────────────────
+        // ИГРОВОЙ ЦИКЛ
+        // ─────────────────────────────────────
+        const clock = new THREE.Clock();
+        let lastBombCheckTime = 0;
+
+        function update(delta) {
+            // Обработка ввода
+            if (gameState === 'playing') {
+                // Игрок 1: WASD + C
+                if (keys['w'] || keys['W'] || keys['ц'] || keys['Ц']) tryMovePlayer(player1, -1, 0);
+                if (keys['s'] || keys['S'] || keys['ы'] || keys['Ы']) tryMovePlayer(player1, 1, 0);
+                if (keys['a'] || keys['A'] || keys['ф'] || keys['Ф']) tryMovePlayer(player1, 0, -1);
+                if (keys['d'] || keys['D'] || keys['в'] || keys['В']) tryMovePlayer(player1, 0, 1);
+                if (consumeJustPressed('c') || consumeJustPressed('C') || consumeJustPressed('с') || consumeJustPressed(
+                        'С')) {
+                    if (player1.alive && gameState === 'playing') placeBomb(player1);
+                }
+
+                // Игрок 2: Стрелки + M
+                if (keys['ArrowUp']) tryMovePlayer(player2, -1, 0);
+                if (keys['ArrowDown']) tryMovePlayer(player2, 1, 0);
+                if (keys['ArrowLeft']) tryMovePlayer(player2, 0, -1);
+                if (keys['ArrowRight']) tryMovePlayer(player2, 0, 1);
+                if (consumeJustPressed('m') || consumeJustPressed('M') || consumeJustPressed('ь') || consumeJustPressed(
+                        'Ь')) {
+                    if (player2.alive && gameState === 'playing') placeBomb(player2);
+                }
+            }
+
+            // Очистка justPressed в конце кадра
+            clearJustPressed();
+
+            // Анимация движения игроков
+            for (const player of [player1, player2]) {
+                if (player.isMoving) {
+                    player.moveProgress += delta / MOVE_DURATION;
+                    if (player.moveProgress >= 1.0) {
+                        player.moveProgress = 1.0;
+                        player.row = player.targetRow;
+                        player.col = player.targetCol;
+                        player.mesh.position.x = player.moveTargetX;
+                        player.mesh.position.z = player.moveTargetZ;
+                        player.isMoving = false;
+
+                        // Проверка взрыва после завершения движения
+                        if (player.alive && getExplosionAt(player.row, player.col)) {
+                            killPlayer(player);
+                        }
+                        // Проверка бонуса
+                        const pu = getPowerUpAt(player.row, player.col);
+                        if (pu && player.alive) {
+                            collectPowerUp(player, pu);
+                        }
+                    } else {
+                        const t = easeInOutQuad(player.moveProgress);
+                        player.mesh.position.x = player.moveStartX + (player.moveTargetX - player.moveStartX) * t;
+                        player.mesh.position.z = player.moveStartZ + (player.moveTargetZ - player.moveStartZ) * t;
+                    }
+                }
+            }
+
+            // Таймеры бомб
+            const bombsToExplode = [];
+            for (const bomb of bombs) {
+                if (bomb.exploding) {
+                    bomb.timeRemaining -= delta;
+                    if (bomb.timeRemaining <= 0) {
+                        bombsToExplode.push(bomb);
+                    }
+                } else {
+                    bomb.timeRemaining -= delta;
+                    // Обновление: игрок сошёл с бомбы
+                    if (!bomb.placerHasLeft && bomb.player &&
+                        (bomb.player.row !== bomb.gridRow || bomb.player.col !== bomb.gridCol)) {
+                        bomb.placerHasLeft = true;
+                    }
+                    if (bomb.timeRemaining <= 0) {
+                        bombsToExplode.push(bomb);
+                    }
+                }
+            }
+
+            // Обработка взрывов
+            const processedBombs = new Set();
+            while (bombsToExplode.length > 0) {
+                const bomb = bombsToExplode.shift();
+                if (processedBombs.has(bomb)) continue;
+                processedBombs.add(bomb);
+                if (bombs.includes(bomb)) {
+                    processExplosion(bomb);
+                }
+            }
+
+            // Таймеры взрывов
+            for (let i = explosions.length - 1; i >= 0; i--) {
+                const exp = explosions[i];
+                exp.timeRemaining -= delta;
+                if (exp.timeRemaining <= 0) {
+                    explosionsGroup.remove(exp.mesh);
+                    exp.mesh.traverse(child => {
+                        if (child.geometry && child.geometry !== geoExplosionCell) child.geometry.dispose();
+                        if (child.material && child.material !== matExplosion) child.material.dispose();
+                    });
+                    explosions.splice(i, 1);
+                }
+            }
+
+            // Анимации масштабирования
+            for (const bomb of bombs) {
+                if (bomb.scaleAnim < 1) {
+                    bomb.scaleAnim = Math.min(1, bomb.scaleAnim + delta * 6);
+                    const s = easeOutBack(bomb.scaleAnim);
+                    bomb.mesh.scale.setScalar(s);
+                }
+                // Пульсация
+                if (bomb.timeRemaining < 0.8 && bomb.timeRemaining > 0 && !bomb.exploding) {
+                    const pulse = 1 + Math.sin(bomb.timeRemaining * 25) * 0.08;
+                    bomb.mesh.scale.setScalar(pulse);
+                    // Мигание фитиля
+                    const fuseIntensity = 0.5 + Math.abs(Math.sin(bomb.timeRemaining * 30)) * 2.5;
+                    bomb.mesh.traverse(child => {
+                        if (child.material && child.material === matBombFuse) {
+                            child.material.emissiveIntensity = fuseIntensity;
+                        }
+                    });
+                }
+            }
+
+            for (const exp of explosions) {
+                if (exp.scaleAnim < 1) {
+                    exp.scaleAnim = Math.min(1, exp.scaleAnim + delta * 8);
+                    const s = easeOutElastic(exp.scaleAnim);
+                    exp.mesh.scale.setScalar(s);
+                }
+                // Затухание
+                const fadeRatio = Math.max(0, exp.timeRemaining / EXPLOSION_DURATION);
+                exp.mesh.traverse(child => {
+                    if (child.material && child.material.opacity !== undefined) {
+                        child.material.opacity = 0.35 + fadeRatio * 0.55;
+                    }
+                });
+            }
+
+            for (const pu of powerUps) {
+                if (pu.collected && pu.mesh.userData && pu.mesh.userData.collected) {
+                    pu.mesh.userData.collectTimer -= delta;
+                    const s = pu.mesh.userData.collectTimer / 0.4;
+                    pu.mesh.scale.setScalar(Math.max(0.01, s));
+                    pu.mesh.position.y = (1 - s) * 2;
+                    if (pu.mesh.userData.collectTimer <= 0) {
+                        powerUpsGroup.remove(pu.mesh);
+                        pu.mesh.traverse(child => {
+                            if (child.geometry && child.geometry !== geoPowerUp && child.geometry !==
+                                geoPowerUpInner) child.geometry.dispose();
+                        });
+                        pu.removed = true;
+                    }
+                } else if (!pu.collected) {
+                    if (pu.scaleAnim < 1) {
+                        pu.scaleAnim = Math.min(1, pu.scaleAnim + delta * 5);
+                        pu.mesh.scale.setScalar(easeOutBack(pu.scaleAnim));
+                    }
+                    // Покачивание
+                    pu.mesh.position.y = Math.sin(Date.now() * 0.004 + pu.bobOffset) * 0.2;
+                    pu.mesh.rotation.z += delta * 1.5;
+                }
+            }
+
+            // Удаление собранных бонусов
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                if (powerUps[i].removed) {
+                    powerUps.splice(i, 1);
+                }
+            }
+
+            // Анимация смерти игроков
+            for (const player of [player1, player2]) {
+                if (player.mesh.userData && player.mesh.userData.dying) {
+                    player.mesh.userData.deathTimer -= delta;
+                    const t = player.mesh.userData.deathTimer / 0.6;
+                    const s = Math.max(0.01, t);
+                    player.mesh.scale.setScalar(s);
+                    player.mesh.position.y = (1 - t) * 3;
+                    player.mesh.rotation.y += delta * 8;
+                    if (player.mesh.userData.deathTimer <= 0) {
+                        player.mesh.userData.dying = false;
+                        player.mesh.visible = false;
+                    }
+                }
+            }
+
+            // Проверка окончания раунда
+            if (gameState === 'playing') {
+                if (!player1.alive && !player2.alive) {
+                    endRound(0); // Ничья
+                } else if (!player1.alive) {
+                    endRound(2);
+                } else if (!player2.alive) {
+                    endRound(1);
+                }
+            }
+
+            // Таймер окончания раунда
+            if (gameState === 'round_over') {
+                roundOverTimer -= delta;
+                if (roundOverTimer <= 0) {
+                    resetRound();
+                }
+            }
+
+            // Лёгкое вращение камеры
+            const camAngle = Math.sin(Date.now() * 0.00015) * 0.4;
+            camera.position.x = camAngle;
+            camera.position.z = 3.5 + Math.cos(Date.now() * 0.00015) * 0.3;
+            camera.lookAt(0, -0.3, -0.3);
+
+            updateHUD();
+        }
+
+        function easeInOutQuad(t) {
+            return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+        }
+
+        function easeOutBack(t) {
+            const c1 = 1.70158;
+            const c3 = c1 + 1;
+            return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+        }
+
+        function easeOutElastic(t) {
+            if (t === 0 || t === 1) return t;
+            return Math.pow(2, -10 * t) * Math.sin((t - 1) * (2 * Math.PI) / 0.4) + 1;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = Math.min(clock.getDelta(), 0.1);
+            update(delta);
+            renderer.render(scene, camera);
+        }
+
+        // ─────────────────────────────────────
+        // РЕСАЙЗ
+        // ─────────────────────────────────────
+        window.addEventListener('resize', () => {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            renderer.setSize(w, h);
+            const aspect = w / h;
+            camera.left = -frustumSize * aspect / 2;
+            camera.right = frustumSize * aspect / 2;
+            camera.top = frustumSize / 2;
+            camera.bottom = -frustumSize / 2;
+            camera.updateProjectionMatrix();
+        });
+
+        // ─────────────────────────────────────
+        // ЗАПУСК
+        // ─────────────────────────────────────
+        function init() {
+            generateMaze();
+            const p1Start = { row: 1, col: 1 };
+            const p2Start = { row: GRID_SIZE - 2, col: GRID_SIZE - 2 };
+            player1 = createPlayer(p1Start.row, p1Start.col, 1);
+            player2 = createPlayer(p2Start.row, p2Start.col, 2);
+            updateHUD();
+            document.getElementById('message').classList.add('hidden');
+
+            // Добавляем декоративные частицы на пол
+            addDecorations();
+        }
+
+        function addDecorations() {
+            // Небольшие точки на полу для текстуры
+            const dotGeo = new THREE.SphereGeometry(0.03, 4, 4);
+            const dotMat = new THREE.MeshStandardMaterial({
+                color: '#555566',
+                roughness: 0.5,
+                metalness: 0.2,
+                emissive: '#111122',
+                emissiveIntensity: 0.3,
+            });
+            for (let i = 0; i < 60; i++) {
+                const dot = new THREE.Mesh(dotGeo, dotMat);
+                const rx = (Math.random() - 0.5) * GRID_SIZE;
+                const rz = (Math.random() - 0.5) * GRID_SIZE;
+                dot.position.set(rx, 0.02, rz);
+                dot.receiveShadow = true;
+                floorGroup.add(dot);
+            }
+        }
+
+        init();
+        animate();
+
+        console.log('🎮 3D Bomberman готов!');
+        console.log('🔵 Игрок 1: WASD + C (бомба)');
+        console.log('🔴 Игрок 2: Стрелки + M (бомба)');
+        console.log('💥 Собирайте бонусы под разрушаемыми стенами для увеличения радиуса взрыва!');
+        console.log('🏆 Побеждает тот, кто выживет после взрыва!');
+    </script>
+</body>
+</html>

@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, touch-action: none">
+    <title>Стив Футбол - Забей 5 голов!</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg);
+            overflow: hidden;
+            font-family: 'Segoe UI', 'Arial', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: none;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #game-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            padding-top: 16px;
+        }
+
+        #score-panel {
+            background: rgba(0, 0, 0, 0.75);
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            border-radius: 16px;
+            padding: 12px 28px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        .score-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #fff;
+            font-weight: 700;
+            font-size: 1.1rem;
+            letter-spacing: 0.5px;
+        }
+
+        .score-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+            border: 2px solid rgba(255, 255, 255, 0.6);
+        }
+        .score-dot.blue {
+            background: #4a90d9;
+        }
+        .score-dot.red {
+            background: #d94a4a;
+        }
+
+        .score-value {
+            font-size: 1.6rem;
+            font-weight: 900;
+            min-width: 24px;
+            text-align: center;
+        }
+        .score-divider {
+            color: rgba(255, 255, 255, 0.5);
+            font-weight: 300;
+            font-size: 1.2rem;
+        }
+
+        #message-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 20;
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+        #message-overlay.visible {
+            opacity: 1;
+        }
+        #message-box {
+            background: rgba(0, 0, 0, 0.85);
+            border: 3px solid #ffd700;
+            border-radius: 20px;
+            padding: 28px 40px;
+            text-align: center;
+            color: #fff;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            pointer-events: auto;
+        }
+        #message-box h2 {
+            font-size: 2rem;
+            margin-bottom: 8px;
+            color: #ffd700;
+            letter-spacing: 2px;
+        }
+        #message-box p {
+            font-size: 1.1rem;
+            margin-bottom: 16px;
+            color: #ddd;
+        }
+        #message-box button {
+            background: #ffd700;
+            color: #1a1a2e;
+            border: none;
+            padding: 12px 32px;
+            border-radius: 30px;
+            font-size: 1.1rem;
+            font-weight: 700;
+            cursor: pointer;
+            letter-spacing: 1px;
+            transition: all 0.2s ease;
+            pointer-events: auto;
+        }
+        #message-box button:hover {
+            background: #ffe44d;
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+        }
+        #message-box button:active {
+            transform: scale(0.96);
+        }
+
+        #instructions {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            pointer-events: none;
+            background: rgba(0, 0, 0, 0.6);
+            color: rgba(255, 255, 255, 0.8);
+            padding: 8px 18px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            letter-spacing: 0.5px;
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+        #instructions span {
+            font-weight: 700;
+            color: #ffd700;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <div id="ui-layer">
+        <div id="score-panel">
+            <div class="score-item">
+                <div class="score-dot blue"></div>
+                <span>ВЫ</span>
+                <span class="score-value" id="score-player">0</span>
+            </div>
+            <span class="score-divider">—</span>
+            <div class="score-item">
+                <span class="score-value" id="score-ai">0</span>
+                <span>ИИ</span>
+                <div class="score-dot red"></div>
+            </div>
+            <span style="color:#ffd700;font-weight:700;margin-left:6px;" id="goal-target">/5</span>
+        </div>
+    </div>
+    <div id="message-overlay">
+        <div id="message-box">
+            <h2 id="msg-title"></h2>
+            <p id="msg-sub"></p>
+            <button id="msg-btn">Играть снова</button>
+        </div>
+    </div>
+    <div id="instructions">
+        <span>Зажмите мышь</span> — бегите на мяч чтобы ударить • Забей <span>5</span> голов!
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ─────────────────────────────────────
+        // DOM элементы
+        // ─────────────────────────────────────
+        const container = document.getElementById('game-container');
+        const scorePlayerEl = document.getElementById('score-player');
+        const scoreAIEl = document.getElementById('score-ai');
+        const goalTargetEl = document.getElementById('goal-target');
+        const messageOverlay = document.getElementById('message-overlay');
+        const msgTitle = document.getElementById('msg-title');
+        const msgSub = document.getElementById('msg-sub');
+        const msgBtn = document.getElementById('msg-btn');
+        const instructionsEl = document.getElementById('instructions');
+
+        // ─────────────────────────────────────
+        // Константы поля
+        // ─────────────────────────────────────
+        const FIELD_HALF_X = 14;
+        const FIELD_HALF_Z = 9;
+        const GOAL_HALF_WIDTH = 2;
+        const WALL_THICKNESS = 0.5;
+        const WALL_HEIGHT = 2.5;
+        const GOAL_POST_RADIUS = 0.2;
+        const GOAL_POST_HEIGHT = 3;
+
+        // ─────────────────────────────────────
+        // Three.js setup
+        // ─────────────────────────────────────
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.1;
+        container.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#87CEEB');
+        scene.fog = new THREE.Fog('#87CEEB', 30, 60);
+
+        // Камера вид сверху
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 80);
+        camera.position.set(0, 22, 0);
+        camera.up.set(0, 0, -1);
+        camera.lookAt(0, 0, 0);
+
+        // ─────────────────────────────────────
+        // Освещение
+        // ─────────────────────────────────────
+        const ambientLight = new THREE.AmbientLight('#bcd4f0', 2.5);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight('#fffef0', 6);
+        sunLight.position.set(10, 18, -4);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 0.5;
+        sunLight.shadow.camera.far = 60;
+        sunLight.shadow.camera.left = -20;
+        sunLight.shadow.camera.right = 20;
+        sunLight.shadow.camera.top = 14;
+        sunLight.shadow.camera.bottom = -14;
+        sunLight.shadow.bias = -0.0004;
+        sunLight.shadow.normalBias = 0.02;
+        scene.add(sunLight);
+
+        const fillLight = new THREE.DirectionalLight('#c8d8ff', 1.5);
+        fillLight.position.set(-5, 8, 8);
+        scene.add(fillLight);
+
+        // ─────────────────────────────────────
+        // Материалы
+        // ─────────────────────────────────────
+        const matGrass = new THREE.MeshStandardMaterial({
+            color: '#5a9e3e',
+            roughness: 0.85,
+            metalness: 0.05
+        });
+        const matGrassLight = new THREE.MeshStandardMaterial({
+            color: '#6aaf4a',
+            roughness: 0.8,
+            metalness: 0.05
+        });
+        const matWall = new THREE.MeshStandardMaterial({
+            color: '#8b7d6b',
+            roughness: 0.7,
+            metalness: 0.1
+        });
+        const matWallTop = new THREE.MeshStandardMaterial({
+            color: '#a09484',
+            roughness: 0.6,
+            metalness: 0.15
+        });
+        const matGoalPost = new THREE.MeshStandardMaterial({
+            color: '#f0f0f0',
+            roughness: 0.3,
+            metalness: 0.4
+        });
+        const matGoalNet = new THREE.MeshStandardMaterial({
+            color: '#e8e0d8',
+            roughness: 0.9,
+            metalness: 0,
+            transparent: true,
+            opacity: 0.5
+        });
+        const matShadow = new THREE.MeshBasicMaterial({
+            color: '#000000',
+            transparent: true,
+            opacity: 0.35,
+            depthWrite: false
+        });
+
+        // ─────────────────────────────────────
+        // Создание поля
+        // ─────────────────────────────────────
+        const fieldGroup = new THREE.Group();
+        scene.add(fieldGroup);
+
+        // Основной газон
+        const groundGeo = new THREE.PlaneGeometry(FIELD_HALF_X * 2 + 2, FIELD_HALF_Z * 2 + 2);
+        const ground = new THREE.Mesh(groundGeo, matGrass);
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.05;
+        ground.receiveShadow = true;
+        fieldGroup.add(ground);
+
+        // Полосы газона (чередование)
+        for (let stripe = -Math.floor(FIELD_HALF_X); stripe < Math.floor(FIELD_HALF_X); stripe++) {
+            const stripeGeo = new THREE.PlaneGeometry(1.8, FIELD_HALF_Z * 2 + 1.5);
+            const stripeMesh = new THREE.Mesh(stripeGeo, matGrassLight);
+            stripeMesh.rotation.x = -Math.PI / 2;
+            stripeMesh.position.set(stripe * 2 + 1, -0.03, 0);
+            stripeMesh.receiveShadow = true;
+            fieldGroup.add(stripeMesh);
+        }
+
+        // Центральная линия
+        const centerLineGeo = new THREE.PlaneGeometry(0.25, FIELD_HALF_Z * 2 - 0.5);
+        const centerLineMat = new THREE.MeshStandardMaterial({
+            color: '#f8f8f8',
+            roughness: 0.5,
+            metalness: 0.1
+        });
+        const centerLine = new THREE.Mesh(centerLineGeo, centerLineMat);
+        centerLine.rotation.x = -Math.PI / 2;
+        centerLine.position.y = 0.01;
+        centerLine.receiveShadow = true;
+        fieldGroup.add(centerLine);
+
+        // Центральный круг
+        const circleRingGeo = new THREE.TorusGeometry(3.5, 0.2, 16, 80);
+        const circleRing = new THREE.Mesh(circleRingGeo, centerLineMat);
+        circleRing.rotation.x = -Math.PI / 2;
+        circleRing.position.y = 0.015;
+        circleRing.receiveShadow = true;
+        fieldGroup.add(circleRing);
+
+        // ─────────────────────────────────────
+        // Стены
+        // ─────────────────────────────────────
+        function createWallSegment(cx, cz, width, depth) {
+            const group = new THREE.Group();
+
+            const bodyGeo = new THREE.BoxGeometry(width, WALL_HEIGHT, depth);
+            const body = new THREE.Mesh(bodyGeo, matWall);
+            body.position.y = WALL_HEIGHT / 2;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            // Верхняя кромка
+            const topGeo = new THREE.BoxGeometry(width + 0.08, 0.2, depth + 0.08);
+            const top = new THREE.Mesh(topGeo, matWallTop);
+            top.position.y = WALL_HEIGHT + 0.1;
+            top.castShadow = true;
+            group.add(top);
+
+            group.position.set(cx, 0, cz);
+            return group;
+        }
+
+        // Нижняя стена (z = +FIELD_HALF_Z)
+        const wallBottom = createWallSegment(0, FIELD_HALF_Z, FIELD_HALF_X * 2 + WALL_THICKNESS, WALL_THICKNESS);
+        fieldGroup.add(wallBottom);
+
+        // Верхняя стена (z = -FIELD_HALF_Z)
+        const wallTop = createWallSegment(0, -FIELD_HALF_Z, FIELD_HALF_X * 2 + WALL_THICKNESS, WALL_THICKNESS);
+        fieldGroup.add(wallTop);
+
+        // Левая стена — два сегмента с проёмом для ворот
+        const leftWallSeg1 = createWallSegment(
+            -FIELD_HALF_X,
+            (-FIELD_HALF_Z - GOAL_HALF_WIDTH) / 2,
+            WALL_THICKNESS,
+            FIELD_HALF_Z - GOAL_HALF_WIDTH
+        );
+        fieldGroup.add(leftWallSeg1);
+
+        const leftWallSeg2 = createWallSegment(
+            -FIELD_HALF_X,
+            (FIELD_HALF_Z + GOAL_HALF_WIDTH) / 2,
+            WALL_THICKNESS,
+            FIELD_HALF_Z - GOAL_HALF_WIDTH
+        );
+        fieldGroup.add(leftWallSeg2);
+
+        // Правая стена — два сегмента с проёмом для ворот
+        const rightWallSeg1 = createWallSegment(
+            FIELD_HALF_X,
+            (-FIELD_HALF_Z - GOAL_HALF_WIDTH) / 2,
+            WALL_THICKNESS,
+            FIELD_HALF_Z - GOAL_HALF_WIDTH
+        );
+        fieldGroup.add(rightWallSeg1);
+
+        const rightWallSeg2 = createWallSegment(
+            FIELD_HALF_X,
+            (FIELD_HALF_Z + GOAL_HALF_WIDTH) / 2,
+            WALL_THICKNESS,
+            FIELD_HALF_Z - GOAL_HALF_WIDTH
+        );
+        fieldGroup.add(rightWallSeg2);
+
+        // ─────────────────────────────────────
+        // Стойки ворот
+        // ─────────────────────────────────────
+        function createGoalPost(x, z) {
+            const postGeo = new THREE.CylinderGeometry(GOAL_POST_RADIUS, GOAL_POST_RADIUS, GOAL_POST_HEIGHT, 16);
+            const post = new THREE.Mesh(postGeo, matGoalPost);
+            post.position.set(x, GOAL_POST_HEIGHT / 2, z);
+            post.castShadow = true;
+            post.receiveShadow = true;
+            return post;
+        }
+
+        function createCrossbar(x, z1, z2) {
+            const barGeo = new THREE.CylinderGeometry(GOAL_POST_RADIUS * 0.8, GOAL_POST_RADIUS * 0.8, Math.abs(z2 - z1),
+            16);
+            const bar = new THREE.Mesh(barGeo, matGoalPost);
+            bar.rotation.x = Math.PI / 2;
+            bar.position.set(x, GOAL_POST_HEIGHT, (z1 + z2) / 2);
+            bar.castShadow = true;
+            return bar;
+        }
+
+        // Левые ворота
+        fieldGroup.add(createGoalPost(-FIELD_HALF_X, -GOAL_HALF_WIDTH));
+        fieldGroup.add(createGoalPost(-FIELD_HALF_X, GOAL_HALF_WIDTH));
+        fieldGroup.add(createCrossbar(-FIELD_HALF_X, -GOAL_HALF_WIDTH, GOAL_HALF_WIDTH));
+
+        // Правые ворота
+        fieldGroup.add(createGoalPost(FIELD_HALF_X, -GOAL_HALF_WIDTH));
+        fieldGroup.add(createGoalPost(FIELD_HALF_X, GOAL_HALF_WIDTH));
+        fieldGroup.add(createCrossbar(FIELD_HALF_X, -GOAL_HALF_WIDTH, GOAL_HALF_WIDTH));
+
+        // Сетка за воротами (декоративная)
+        function createNet(x, zStart, zEnd) {
+            const netWidth = Math.abs(zEnd - zStart);
+            const netGeo = new THREE.PlaneGeometry(1.5, netWidth);
+            const net = new THREE.Mesh(netGeo, matGoalNet);
+            net.rotation.y = Math.PI / 2;
+            net.position.set(x + (x > 0 ? 0.7 : -0.7), GOAL_POST_HEIGHT / 2, (zStart + zEnd) / 2);
+            return net;
+        }
+        fieldGroup.add(createNet(-FIELD_HALF_X, -GOAL_HALF_WIDTH, GOAL_HALF_WIDTH));
+        fieldGroup.add(createNet(FIELD_HALF_X, -GOAL_HALF_WIDTH, GOAL_HALF_WIDTH));
+
+        // ─────────────────────────────────────
+        // Создание персонажа (Стив)
+        // ─────────────────────────────────────
+        function createSteveCharacter(shirtColor, legColor, skinColor) {
+            const group = new THREE.Group();
+
+            const bodyGeo = new THREE.BoxGeometry(0.5, 0.65, 0.32);
+            const bodyMat = new THREE.MeshStandardMaterial({
+                color: shirtColor,
+                roughness: 0.55,
+                metalness: 0.05
+            });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 0.775;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            const headGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+            const headMat = new THREE.MeshStandardMaterial({
+                color: skinColor,
+                roughness: 0.45,
+                metalness: 0.05
+            });
+            const head = new THREE.Mesh(headGeo, headMat);
+            head.position.y = 1.35;
+            head.castShadow = true;
+            head.receiveShadow = true;
+            group.add(head);
+
+            const eyeGeo = new THREE.BoxGeometry(0.08, 0.08, 0.06);
+            const eyeMat = new THREE.MeshStandardMaterial({
+                color: '#1a1a1a',
+                roughness: 0.2,
+                metalness: 0.3
+            });
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(-0.1, 1.48, 0.26);
+            group.add(leftEye);
+            const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+            rightEye.position.set(0.1, 1.48, 0.26);
+            group.add(rightEye);
+
+            const hairGeo = new THREE.BoxGeometry(0.52, 0.12, 0.52);
+            const hairMat = new THREE.MeshStandardMaterial({
+                color: '#3d2b1f',
+                roughness: 0.6,
+                metalness: 0
+            });
+            const hair = new THREE.Mesh(hairGeo, hairMat);
+            hair.position.y = 1.62;
+            hair.castShadow = true;
+            group.add(hair);
+
+            const armGeo = new THREE.BoxGeometry(0.2, 0.5, 0.2);
+            const armMat = new THREE.MeshStandardMaterial({
+                color: shirtColor,
+                roughness: 0.55,
+                metalness: 0.05
+            });
+            const leftArm = new THREE.Mesh(armGeo, armMat);
+            leftArm.position.set(-0.36, 0.85, 0);
+            leftArm.castShadow = true;
+            leftArm.receiveShadow = true;
+            group.add(leftArm);
+
+            const rightArm = new THREE.Mesh(armGeo, armMat);
+            rightArm.position.set(0.36, 0.85, 0);
+            rightArm.castShadow = true;
+            rightArm.receiveShadow = true;
+            group.add(rightArm);
+
+            const legGeo = new THREE.BoxGeometry(0.22, 0.5, 0.22);
+            const legMat = new THREE.MeshStandardMaterial({
+                color: legColor,
+                roughness: 0.6,
+                metalness: 0.05
+            });
+            const leftLeg = new THREE.Mesh(legGeo, legMat);
+            leftLeg.position.set(-0.14, 0.25, 0);
+            leftLeg.castShadow = true;
+            leftLeg.receiveShadow = true;
+            group.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(legGeo, legMat);
+            rightLeg.position.set(0.14, 0.25, 0);
+            rightLeg.castShadow = true;
+            rightLeg.receiveShadow = true;
+            group.add(rightLeg);
+
+            const shadowGeo = new THREE.CircleGeometry(0.4, 16);
+            const shadow = new THREE.Mesh(shadowGeo, matShadow);
+            shadow.rotation.x = -Math.PI / 2;
+            shadow.position.y = 0.02;
+            shadow.renderOrder = 1;
+            shadow.material.depthTest = true;
+            group.add(shadow);
+
+            return group;
+        }
+
+        const playerChar = createSteveCharacter('#4a90d9', '#1e3a5f', '#c89b7c');
+        const aiChar = createSteveCharacter('#d94a4a', '#5f1e1e', '#c89b7c');
+
+        // ─────────────────────────────────────
+        // Мяч (серный куб)
+        // ─────────────────────────────────────
+        const ballGroup = new THREE.Group();
+        const ballSize = 0.5;
+        const ballGeo = new THREE.BoxGeometry(ballSize, ballSize, ballSize);
+        const ballMat = new THREE.MeshStandardMaterial({
+            color: '#f5d442',
+            roughness: 0.35,
+            metalness: 0.2,
+            emissive: '#3d2a00',
+            emissiveIntensity: 0.25
+        });
+        const ballMesh = new THREE.Mesh(ballGeo, ballMat);
+        ballMesh.position.y = ballSize / 2;
+        ballMesh.castShadow = true;
+        ballMesh.receiveShadow = true;
+        ballGroup.add(ballMesh);
+
+        const veinGeo = new THREE.BoxGeometry(ballSize * 1.02, 0.06, 0.06);
+        const veinMat = new THREE.MeshStandardMaterial({
+            color: '#e8c420',
+            roughness: 0.3,
+            metalness: 0.3,
+            emissive: '#1a1000',
+            emissiveIntensity: 0.3
+        });
+        for (let i = 0; i < 3; i++) {
+            const vein = new THREE.Mesh(veinGeo, veinMat);
+            vein.position.y = ballSize / 2;
+            vein.rotation.y = (i * Math.PI) / 3;
+            ballGroup.add(vein);
+        }
+        const veinGeo2 = new THREE.BoxGeometry(0.06, ballSize * 1.02, 0.06);
+        for (let i = 0; i < 2; i++) {
+            const vein = new THREE.Mesh(veinGeo2, veinMat);
+            vein.position.y = ballSize / 2;
+            vein.rotation.z = (i * Math.PI) / 2 + Math.PI / 4;
+            ballGroup.add(vein);
+        }
+
+        const ballShadowGeo = new THREE.CircleGeometry(0.3, 16);
+        const ballShadow = new THREE.Mesh(ballShadowGeo, matShadow);
+        ballShadow.rotation.x = -Math.PI / 2;
+        ballShadow.position.y = 0.02;
+        ballGroup.add(ballShadow);
+
+        scene.add(playerChar);
+        scene.add(aiChar);
+        scene.add(ballGroup);
+
+        // ─────────────────────────────────────
+        // Состояние игры
+        // ─────────────────────────────────────
+        const player = {
+            group: playerChar,
+            x: -9,
+            z: 0,
+            vx: 0,
+            vz: 0,
+            radius: 0.38,
+            speed: 8.5,
+            targetRotY: 0,
+            currentRotY: 0,
+        };
+
+        const ai = {
+            group: aiChar,
+            x: 9,
+            z: 0,
+            vx: 0,
+            vz: 0,
+            radius: 0.38,
+            speed: 5.0, // Замедленный ИИ (было 6.8)
+            targetRotY: Math.PI,
+            currentRotY: Math.PI,
+            aiTimer: 0,
+            aiReaction: 0,
+            aiTargetZ: 0,
+            aiState: 'chase',
+        };
+
+        const ball = {
+            group: ballGroup,
+            x: 0,
+            z: 0,
+            vx: 0,
+            vz: 0,
+            radius: 0.28,
+            friction: 0.65,
+        };
+
+        let scorePlayer = 0;
+        let scoreAI = 0;
+        const WIN_SCORE = 5;
+        let gameOver = false;
+        let goalCooldown = 0;
+        let kickCooldownPlayer = 0;
+        let kickCooldownAI = 0;
+
+        // Управление мышью
+        const raycaster = new THREE.Raycaster();
+        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const mouseTarget = new THREE.Vector3();
+        let mouseDown = false;
+
+        // ─────────────────────────────────────
+        // Сброс позиций
+        // ─────────────────────────────────────
+        function resetPositions() {
+            player.x = -8;
+            player.z = (Math.random() - 0.5) * 6;
+            player.vx = 0;
+            player.vz = 0;
+            player.targetRotY = 0;
+            player.currentRotY = 0;
+
+            ai.x = 8;
+            ai.z = (Math.random() - 0.5) * 6;
+            ai.vx = 0;
+            ai.vz = 0;
+            ai.targetRotY = Math.PI;
+            ai.currentRotY = Math.PI;
+            ai.aiTimer = 0;
+            ai.aiReaction = 0.3 + Math.random() * 0.5;
+            ai.aiState = 'chase';
+
+            ball.x = 0;
+            ball.z = (Math.random() - 0.5) * 4;
+            ball.vx = 0;
+            ball.vz = 0;
+
+            goalCooldown = 0.6;
+            kickCooldownPlayer = 0;
+            kickCooldownAI = 0;
+        }
+
+        function fullReset() {
+            scorePlayer = 0;
+            scoreAI = 0;
+            gameOver = false;
+            updateScoreUI();
+            messageOverlay.classList.remove('visible');
+            instructionsEl.style.display = 'block';
+            resetPositions();
+        }
+
+        function updateScoreUI() {
+            scorePlayerEl.textContent = scorePlayer;
+            scoreAIEl.textContent = scoreAI;
+            goalTargetEl.textContent = `/ ${WIN_SCORE}`;
+        }
+
+        // ─────────────────────────────────────
+        // Обработка мыши и тач-событий
+        // ─────────────────────────────────────
+        function getCanvasCoords(e) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+            return { x, y };
+        }
+
+        function updateMouseTarget(e) {
+            const coords = getCanvasCoords(e);
+            raycaster.setFromCamera(new THREE.Vector2(coords.x, coords.y), camera);
+            const intersection = new THREE.Vector3();
+            if (raycaster.ray.intersectPlane(plane, intersection)) {
+                mouseTarget.copy(intersection);
+            }
+        }
+
+        function onPointerDown(e) {
+            e.preventDefault();
+            mouseDown = true;
+            updateMouseTarget(e);
+        }
+
+        function onPointerMove(e) {
+            e.preventDefault();
+            if (mouseDown) {
+                updateMouseTarget(e);
+            }
+        }
+
+        function onPointerUp(e) {
+            e.preventDefault();
+            mouseDown = false;
+        }
+
+        renderer.domElement.addEventListener('mousedown', onPointerDown);
+        renderer.domElement.addEventListener('mousemove', onPointerMove);
+        window.addEventListener('mouseup', onPointerUp);
+        renderer.domElement.addEventListener('touchstart', onPointerDown, { passive: false });
+        renderer.domElement.addEventListener('touchmove', onPointerMove, { passive: false });
+        window.addEventListener('touchend', onPointerUp);
+        window.addEventListener('touchcancel', onPointerUp);
+
+        // Кнопка рестарта
+        msgBtn.addEventListener('click', () => {
+            fullReset();
+        });
+
+        // ─────────────────────────────────────
+        // Коллизии и физика
+        // ─────────────────────────────────────
+        function resolveCircleCollision(a, b, pushFactor = 0.5) {
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const dist = Math.sqrt(dx * dx + dz * dz);
+            const minDist = a.radius + b.radius;
+
+            if (dist < minDist && dist > 0.001) {
+                const overlap = minDist - dist;
+                const nx = dx / dist;
+                const nz = dz / dist;
+                const push = overlap * pushFactor;
+
+                a.x -= nx * push;
+                a.z -= nz * push;
+                b.x += nx * push;
+                b.z += nz * push;
+
+                return { nx, nz, overlap, dist };
+            }
+            if (dist < 0.001) {
+                const overlap = minDist;
+                a.x -= overlap * 0.5;
+                b.x += overlap * 0.5;
+                return { nx: 1, nz: 0, overlap, dist: 0 };
+            }
+            return null;
+        }
+
+        function clampToField(entity) {
+            const limitX = FIELD_HALF_X - entity.radius;
+            const limitZ = FIELD_HALF_Z - entity.radius;
+            entity.x = Math.max(-limitX, Math.min(limitX, entity.x));
+            entity.z = Math.max(-limitZ, Math.min(limitZ, entity.z));
+        }
+
+        function handleBallWallBounce() {
+            const limitX = FIELD_HALF_X;
+            const limitZ = FIELD_HALF_Z;
+            const restitution = 0.55;
+
+            if (ball.x + ball.radius > limitX) {
+                if (Math.abs(ball.z) < GOAL_HALF_WIDTH - ball.radius * 0.3) {
+                    // Мяч в створе ворот
+                } else {
+                    ball.x = limitX - ball.radius;
+                    ball.vx = -Math.abs(ball.vx) * restitution;
+                }
+            }
+
+            if (ball.x - ball.radius < -limitX) {
+                if (Math.abs(ball.z) < GOAL_HALF_WIDTH - ball.radius * 0.3) {
+                    // Мяч в створе левых ворот
+                } else {
+                    ball.x = -limitX + ball.radius;
+                    ball.vx = Math.abs(ball.vx) * restitution;
+                }
+            }
+
+            if (ball.z + ball.radius > limitZ) {
+                ball.z = limitZ - ball.radius;
+                ball.vz = -Math.abs(ball.vz) * restitution;
+            }
+            if (ball.z - ball.radius < -limitZ) {
+                ball.z = -limitZ + ball.radius;
+                ball.vz = Math.abs(ball.vz) * restitution;
+            }
+        }
+
+        function checkGoal() {
+            if (ball.x > FIELD_HALF_X && Math.abs(ball.z) < GOAL_HALF_WIDTH) {
+                return 'player';
+            }
+            if (ball.x < -FIELD_HALF_X && Math.abs(ball.z) < GOAL_HALF_WIDTH) {
+                return 'ai';
+            }
+            return null;
+        }
+
+        // ─────────────────────────────────────
+        // ИИ
+        // ─────────────────────────────────────
+        function updateAI(dt) {
+            ai.aiTimer += dt;
+
+            if (ai.aiTimer < ai.aiReaction) {
+                applyAIMovement(dt);
+                return;
+            }
+            ai.aiTimer = 0;
+            ai.aiReaction = 0.15 + Math.random() * 0.4;
+
+            const dxToBall = ball.x - ai.x;
+            const dzToBall = ball.z - ai.z;
+            const distToBall = Math.sqrt(dxToBall * dxToBall + dzToBall * dzToBall);
+
+            const ballInAIHalf = ball.x > 0;
+            const ballNearAIGoal = ball.x > FIELD_HALF_X - 4 && Math.abs(ball.z) < GOAL_HALF_WIDTH + 1.5;
+
+            if (ballNearAIGoal && distToBall < 5) {
+                ai.aiState = 'defend';
+            } else if (distToBall < 1.5) {
+                ai.aiState = 'kick';
+            } else {
+                ai.aiState = 'chase';
+            }
+
+            switch (ai.aiState) {
+                case 'defend':
+                    ai.aiTargetZ = ball.z * 0.8;
+                    const defendX = Math.max(ball.x - 1.5, FIELD_HALF_X - 5);
+                    ai.vx = (defendX - ai.x) * 3;
+                    ai.vz = (ai.aiTargetZ - ai.z) * 3;
+                    const defSpeed = Math.sqrt(ai.vx * ai.vx + ai.vz * ai.vz);
+                    if (defSpeed > ai.speed) {
+                        const s = ai.speed / defSpeed;
+                        ai.vx *= s;
+                        ai.vz *= s;
+                    }
+                    break;
+
+                case 'kick':
+                    ai.vx = dxToBall * 4;
+                    ai.vz = dzToBall * 4;
+                    const kickSpeed = Math.sqrt(ai.vx * ai.vx + ai.vz * ai.vz);
+                    if (kickSpeed > ai.speed * 1.3) {
+                        const s = (ai.speed * 1.3) / kickSpeed;
+                        ai.vx *= s;
+                        ai.vz *= s;
+                    }
+                    break;
+
+                case 'chase':
+                default:
+                    const offsetZ = (Math.sin(ai.aiTimer * 2.5) * 0.8);
+                    ai.vx = dxToBall * 2.8;
+                    ai.vz = (dzToBall + offsetZ) * 2.8;
+                    const chaseSpeed = Math.sqrt(ai.vx * ai.vx + ai.vz * ai.vz);
+                    if (chaseSpeed > ai.speed) {
+                        const s = ai.speed / chaseSpeed;
+                        ai.vx *= s;
+                        ai.vz *= s;
+                    }
+                    break;
+            }
+
+            applyAIMovement(dt);
+        }
+
+        function applyAIMovement(dt) {
+            ai.x += ai.vx * dt;
+            ai.z += ai.vz * dt;
+            clampToField(ai);
+
+            const dx = ball.x - ai.x;
+            const dz = ball.z - ai.z;
+            if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) {
+                ai.targetRotY = Math.atan2(dz, dx);
+            }
+        }
+
+        // ─────────────────────────────────────
+        // Основной цикл
+        // ─────────────────────────────────────
+        const clock = new THREE.Clock();
+        let lastFrameTime = performance.now();
+
+        function update(dt) {
+            if (gameOver) {
+                updateVisuals(dt);
+                return;
+            }
+
+            const cappedDt = Math.min(dt, 0.1);
+
+            if (goalCooldown > 0) goalCooldown -= cappedDt;
+            if (kickCooldownPlayer > 0) kickCooldownPlayer -= cappedDt;
+            if (kickCooldownAI > 0) kickCooldownAI -= cappedDt;
+
+            // ── Движение игрока по мыши ─────────────────
+            if (mouseDown) {
+                const dx = mouseTarget.x - player.x;
+                const dz = mouseTarget.z - player.z;
+                const dist = Math.sqrt(dx * dx + dz * dz);
+                if (dist > 0.2) {
+                    const dirX = dx / dist;
+                    const dirZ = dz / dist;
+                    player.vx = dirX * player.speed;
+                    player.vz = dirZ * player.speed;
+                    player.targetRotY = Math.atan2(dirZ, dirX);
+                } else {
+                    player.vx = 0;
+                    player.vz = 0;
+                }
+            } else {
+                player.vx = 0;
+                player.vz = 0;
+                // Если не двигаемся, смотрим на мяч
+                if (Math.abs(ball.x - player.x) > 0.3 || Math.abs(ball.z - player.z) > 0.3) {
+                    player.targetRotY = Math.atan2(ball.z - player.z, ball.x - player.x);
+                }
+            }
+
+            player.x += player.vx * cappedDt;
+            player.z += player.vz * cappedDt;
+            clampToField(player);
+
+            // ── Движение ИИ ─────────────────
+            updateAI(cappedDt);
+
+            // ── Коллизия игрок-ИИ с сильным отпружиниванием ─────────────────
+            const playerAICol = resolveCircleCollision(player, ai, 0.85); // увеличенный push factor
+            if (playerAICol) {
+                // Сильное отталкивание скоростей
+                const bounceForce = 9.0;
+                player.vx -= playerAICol.nx * bounceForce;
+                player.vz -= playerAICol.nz * bounceForce;
+                ai.vx += playerAICol.nx * bounceForce;
+                ai.vz += playerAICol.nz * bounceForce;
+
+                // Ограничение скорости после отскока
+                const maxSpeed = 12;
+                const pSp = Math.sqrt(player.vx * player.vx + player.vz * player.vz);
+                if (pSp > maxSpeed) { player.vx *= maxSpeed / pSp; player.vz *= maxSpeed / pSp; }
+                const aSp = Math.sqrt(ai.vx * ai.vx + ai.vz * ai.vz);
+                if (aSp > maxSpeed) { ai.vx *= maxSpeed / aSp; ai.vz *= maxSpeed / aSp; }
+            }
+
+            // ── Коллизия игрок-мяч (удар) ─────────────────
+            const playerBallCol = resolveCircleCollision(player, ball, 0.55);
+            if (playerBallCol && kickCooldownPlayer <= 0 && goalCooldown <= 0) {
+                const playerSpeed = Math.sqrt(player.vx * player.vx + player.vz * player.vz);
+                let kickDirX, kickDirZ;
+
+                if (playerSpeed > 1.5) {
+                    kickDirX = player.vx / playerSpeed;
+                    kickDirZ = player.vz / playerSpeed;
+                } else {
+                    kickDirX = playerBallCol.nx;
+                    kickDirZ = playerBallCol.nz;
+                }
+
+                kickDirX = kickDirX * 0.7 + playerBallCol.nx * 0.3;
+                kickDirZ = kickDirZ * 0.7 + playerBallCol.nz * 0.3;
+                const kickMag = Math.sqrt(kickDirX * kickDirX + kickDirZ * kickDirZ);
+                kickDirX /= kickMag;
+                kickDirZ /= kickMag;
+
+                const kickPower = Math.max(playerSpeed * 1.4, 9);
+                ball.vx = kickDirX * kickPower;
+                ball.vz = kickDirZ * kickPower;
+                kickCooldownPlayer = 0.25;
+            }
+
+            // ── Коллизия ИИ-мяч (удар) ─────────────────
+            const aiBallCol = resolveCircleCollision(ai, ball, 0.55);
+            if (aiBallCol && kickCooldownAI <= 0 && goalCooldown <= 0) {
+                const aiSpeed = Math.sqrt(ai.vx * ai.vx + ai.vz * ai.vz);
+                let kickDirX, kickDirZ;
+
+                if (aiSpeed > 1.2) {
+                    kickDirX = ai.vx / aiSpeed;
+                    kickDirZ = ai.vz / aiSpeed;
+                } else {
+                    kickDirX = aiBallCol.nx;
+                    kickDirZ = aiBallCol.nz;
+                }
+
+                const aimX = -FIELD_HALF_X - ai.x;
+                const aimZ = (Math.random() - 0.5) * GOAL_HALF_WIDTH * 1.2 - ai.z;
+                const aimMag = Math.sqrt(aimX * aimX + aimZ * aimZ);
+                const aimDirX = aimX / aimMag;
+                const aimDirZ = aimZ / aimMag;
+
+                kickDirX = kickDirX * 0.4 + aimDirX * 0.6;
+                kickDirZ = kickDirZ * 0.4 + aimDirZ * 0.6;
+                const kickMag2 = Math.sqrt(kickDirX * kickDirX + kickDirZ * kickDirZ);
+                kickDirX /= kickMag2;
+                kickDirZ /= kickMag2;
+
+                const kickPowerAI = Math.max(aiSpeed * 1.3, 8);
+                ball.vx = kickDirX * kickPowerAI;
+                ball.vz = kickDirZ * kickPowerAI;
+                kickCooldownAI = 0.3;
+            }
+
+            // ── Физика мяча ─────────────────
+            ball.x += ball.vx * cappedDt;
+            ball.z += ball.vz * cappedDt;
+
+            const frictionFactor = Math.pow(ball.friction, cappedDt);
+            ball.vx *= frictionFactor;
+            ball.vz *= frictionFactor;
+
+            if (Math.abs(ball.vx) < 0.15) ball.vx = 0;
+            if (Math.abs(ball.vz) < 0.15) ball.vz = 0;
+
+            handleBallWallBounce();
+
+            // ── Проверка гола ─────────────────
+            if (goalCooldown <= 0) {
+                const goalScored = checkGoal();
+                if (goalScored === 'player') {
+                    scorePlayer++;
+                    updateScoreUI();
+                    if (scorePlayer >= WIN_SCORE) {
+                        endGame(true);
+                    } else {
+                        resetPositions();
+                        goalCooldown = 1.0;
+                    }
+                } else if (goalScored === 'ai') {
+                    scoreAI++;
+                    updateScoreUI();
+                    if (scoreAI >= WIN_SCORE) {
+                        endGame(false);
+                    } else {
+                        resetPositions();
+                        goalCooldown = 1.0;
+                    }
+                }
+            }
+
+            if (Math.abs(ball.x) > FIELD_HALF_X + 4 || Math.abs(ball.z) > FIELD_HALF_Z + 3) {
+                ball.x = 0;
+                ball.z = (Math.random() - 0.5) * 3;
+                ball.vx = 0;
+                ball.vz = 0;
+                goalCooldown = 0.4;
+            }
+
+            updateVisuals(cappedDt);
+        }
+
+        function updateVisuals(dt) {
+            const rotSpeed = 12;
+            let diff = player.targetRotY - player.currentRotY;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            player.currentRotY += diff * Math.min(rotSpeed * dt, 1);
+            player.group.rotation.y = player.currentRotY;
+
+            diff = ai.targetRotY - ai.currentRotY;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            ai.currentRotY += diff * Math.min(rotSpeed * dt, 1);
+            ai.group.rotation.y = ai.currentRotY;
+
+            player.group.position.set(player.x, 0, player.z);
+            ai.group.position.set(ai.x, 0, ai.z);
+            ball.group.position.set(ball.x, ballSize / 2, ball.z);
+
+            ballMesh.rotation.x += ball.vz * dt * 3;
+            ballMesh.rotation.z -= ball.vx * dt * 3;
+            ballMesh.rotation.y += (ball.vx + ball.vz) * dt * 1.5;
+
+            const children = ballGroup.children;
+            for (let i = 1; i < children.length; i++) {
+                if (children[i] !== ballShadow) {
+                    children[i].rotation.x = ballMesh.rotation.x;
+                    children[i].rotation.y = ballMesh.rotation.y;
+                    children[i].rotation.z = ballMesh.rotation.z;
+                }
+            }
+
+            const playerSpeed = Math.sqrt(player.vx * player.vx + player.vz * player.vz);
+            const aiSpeed = Math.sqrt(ai.vx * ai.vx + ai.vz * ai.vz);
+
+            if (playerSpeed > 0.5 && !gameOver) {
+                const bob = Math.sin(performance.now() * 0.018) * 0.06 * Math.min(playerSpeed / player.speed, 1);
+                player.group.position.y = Math.abs(bob) * 0.3;
+            } else {
+                player.group.position.y = 0;
+            }
+
+            if (aiSpeed > 0.4 && !gameOver) {
+                const bob = Math.sin(performance.now() * 0.016 + 1) * 0.05 * Math.min(aiSpeed / ai.speed, 1);
+                ai.group.position.y = Math.abs(bob) * 0.3;
+            } else {
+                ai.group.position.y = 0;
+            }
+
+            if (player.group.position.y < 0) player.group.position.y = 0;
+            if (ai.group.position.y < 0) ai.group.position.y = 0;
+        }
+
+        function endGame(playerWon) {
+            gameOver = true;
+            messageOverlay.classList.add('visible');
+            instructionsEl.style.display = 'none';
+
+            if (playerWon) {
+                msgTitle.textContent = '🏆 ПОБЕДА! 🏆';
+                msgSub.textContent = `Вы забили ${WIN_SCORE} голов! Счёт: ${scorePlayer} - ${scoreAI}`;
+                msgBtn.textContent = 'Играть ещё';
+                msgTitle.style.color = '#ffd700';
+                document.getElementById('message-box').style.borderColor = '#ffd700';
+            } else {
+                msgTitle.textContent = '😞 ПОРАЖЕНИЕ';
+                msgSub.textContent = `ИИ забил ${WIN_SCORE} голов. Счёт: ${scorePlayer} - ${scoreAI}`;
+                msgBtn.textContent = 'Попробовать снова';
+                msgTitle.style.color = '#ff6b6b';
+                document.getElementById('message-box').style.borderColor = '#ff6b6b';
+            }
+        }
+
+        function render() {
+            renderer.render(scene, camera);
+        }
+
+        function gameLoop(timestamp) {
+            requestAnimationFrame(gameLoop);
+
+            const dt = Math.min((timestamp - lastFrameTime) / 1000, 0.15);
+            lastFrameTime = timestamp;
+
+            if (dt > 0) {
+                update(dt);
+            }
+            render();
+        }
+
+        // ─────────────────────────────────────
+        // Старт
+        // ─────────────────────────────────────
+        resetPositions();
+        updateScoreUI();
+        scorePlayer = 0;
+        scoreAI = 0;
+        updateScoreUI();
+        player.currentRotY = 0;
+        player.targetRotY = 0;
+        ai.currentRotY = Math.PI;
+        ai.targetRotY = Math.PI;
+        updateVisuals(0.016);
+
+        lastFrameTime = performance.now();
+        requestAnimationFrame(gameLoop);
+
+        console.log('⚽ Стив Футбол готов!');
+        console.log('🎮 Управление: зажмите мышь и ведите курсор');
+        console.log('🏆 Забейте 5 голов в правые ворота!');
+        console.log('💡 Бегите на жёлтый куб чтобы ударить его');
+        console.log('🔴 Красный Стив стал медленнее, но отталкивается при столкновении');
+    </script>
+</body>
+</html>
